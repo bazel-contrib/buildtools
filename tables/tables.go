@@ -20,307 +20,175 @@ limitations under the License.
 
 package tables
 
+import (
+	"github.com/bazel-contrib/buildtools/v10/tables"
+	_ "unsafe"
+)
+
 // IsLabelArg contains a list of named arguments to a rule call that are
 // considered to have a value that can be treated as a label or list of labels.
 // There is a separate denylist for rule-specific exceptions.
-var IsLabelArg = map[string]bool{
-	"app_target":          true,
-	"appdir":              true,
-	"base_package":        true,
-	"build_deps":          true,
-	"cc_deps":             true,
-	"ccdeps":              true,
-	"common_deps":         true,
-	"compile_deps":        true,
-	"compiler":            true,
-	"data":                true,
-	"default_visibility":  true,
-	"dep":                 true,
-	"deps":                true,
-	"deps_java":           true,
-	"dont_depend_on":      true,
-	"env_deps":            true,
-	"envscripts":          true,
-	"exported_deps":       true,
-	"exports":             true,
-	"externs_list":        true,
-	"files":               true,
-	"globals":             true,
-	"implementation":      true,
-	"implementation_deps": true,
-	"implements":          true,
-	"includes":            true,
-	"interface":           true,
-	"jar":                 true,
-	"jars":                true,
-	"javadeps":            true,
-	"lib_deps":            true,
-	"library":             true,
-	"malloc":              true,
-	"model":               true,
-	"mods":                true,
-	"module_deps":         true,
-	"module_target":       true,
-	"of":                  true,
-	"plugins":             true,
-	"private_deps":        true,
-	"proto_deps":          true,
-	"proto_target":        true,
-	"protos":              true,
-	"resource":            true,
-	"resources":           true,
-	"runtime_deps":        true,
-	"scope":               true,
-	"shared_deps":         true,
-	"similar_deps":        true,
-	"source_jar":          true,
-	"src":                 true,
-	"srcs":                true,
-	"stripped_targets":    true,
-	"suites":              true,
-	"swigdeps":            true,
-	"target":              true,
-	"target_devices":      true,
-	"target_platforms":    true,
-	"template":            true,
-	"test":                true,
-	"test_data":           true,
-	"test_deps":           true,
-	"test_srcs":           true,
-	"tests":               true,
-	"tests_deps":          true,
-	"tool":                true,
-	"tools":               true,
-	"visibility":          true,
-}
+//
+// Deprecated: Use github.com/bazel-contrib/buildtools/v10/tables.IsLabelArg instead.
+//
+//go:linkname IsLabelArg github.com/bazel-contrib/buildtools/v10/tables.IsLabelArg
+var IsLabelArg map[string]bool
 
 // LabelDenylist is the list of call arguments that cannot be
 // shortened, because they are not interpreted using the same
 // rules as for other labels.
-var LabelDenylist = map[string]bool{
-	// Shortening this can cause visibility checks to fail.
-	"package_group.includes": true,
-}
+//
+// Deprecated: Use github.com/bazel-contrib/buildtools/v10/tables.LabelDenylist instead.
+//
+//go:linkname LabelDenylist github.com/bazel-contrib/buildtools/v10/tables.LabelDenylist
+var LabelDenylist map[string]bool
 
 // By default, edit.types.IsList consults lang.TypeOf to determine if an arg is a list.
 // You may override this using IsListArg. Specifying a name here overrides any value
 // in lang.TypeOf.
-var IsListArg = map[string]bool{}
+//
+// Deprecated: Use github.com/bazel-contrib/buildtools/v10/tables.IsListArg instead.
+//
+//go:linkname IsListArg github.com/bazel-contrib/buildtools/v10/tables.IsListArg
+var IsListArg map[string]bool
 
 // IsSortableListArg contains a list of named arguments to a rule call that are
 // considered to be a sortable list . There is a separate denylist for
 // rule-specific exceptions.
-var IsSortableListArg = map[string]bool{
-	"cc_deps":             true,
-	"common_deps":         true,
-	"compile_deps":        true,
-	"configs":             true,
-	"constraints":         true,
-	"data":                true,
-	"default_visibility":  true,
-	"deps":                true,
-	"deps_java":           true,
-	"exported_deps":       true,
-	"exports":             true,
-	"filegroups":          true,
-	"files":               true,
-	"hdrs":                true,
-	"implementation_deps": true,
-	"imports":             true,
-	"includes":            true,
-	"inherits":            true,
-	"javadeps":            true,
-	"lib_deps":            true,
-	"module_deps":         true,
-	"outs":                true,
-	"packages":            true,
-	"plugin_modules":      true,
-	"private_deps":        true,
-	"proto_deps":          true,
-	"protos":              true,
-	"pubs":                true,
-	"resources":           true,
-	"runtime_deps":        true,
-	"shared_deps":         true,
-	"similar_deps":        true,
-	"srcs":                true,
-	"swigdeps":            true,
-	"swig_includes":       true,
-	"tags":                true,
-	"test_data":           true,
-	"test_deps":           true,
-	"test_srcs":           true,
-	"test_tags":           true,
-	"tests":               true,
-	"tools":               true,
-	"to_start_extensions": true,
-	"visibility":          true,
-}
+//
+// Deprecated: Use github.com/bazel-contrib/buildtools/v10/tables.IsSortableListArg instead.
+//
+//go:linkname IsSortableListArg github.com/bazel-contrib/buildtools/v10/tables.IsSortableListArg
+var IsSortableListArg map[string]bool
 
 // SortableDenylist records specific rule arguments that must not be reordered.
-var SortableDenylist = map[string]bool{
-	"genrule.outs":       true,
-	"genrule.srcs":       true,
-	"cc_embed_data.srcs": true,
-}
+//
+// Deprecated: Use github.com/bazel-contrib/buildtools/v10/tables.SortableDenylist instead.
+//
+//go:linkname SortableDenylist github.com/bazel-contrib/buildtools/v10/tables.SortableDenylist
+var SortableDenylist map[string]bool
 
 // SortableAllowlist records specific rule arguments that are guaranteed to be reorderable
 // (format: "rule_name.attribute_name").
-var SortableAllowlist = map[string]bool{}
+//
+// Deprecated: Use github.com/bazel-contrib/buildtools/v10/tables.SortableAllowlist instead.
+//
+//go:linkname SortableAllowlist github.com/bazel-contrib/buildtools/v10/tables.SortableAllowlist
+var SortableAllowlist map[string]bool
 
 // NamePriority maps an argument name to its sorting priority.
 //
 // NOTE(bazel-team): These are the old buildifier rules. It is likely that this table
 // will change, perhaps swapping in a separate table for each call,
 // derived from the order used in the Build Encyclopedia.
-var NamePriority = map[string]int{
-	"name":                                  -99,
-	"archive_override.module_name":          -99, // for MODULE.bazel
-	"git_override.module_name":              -99, // for MODULE.bazel
-	"local_path_override.module_name":       -99, // for MODULE.bazel
-	"multiple_version_override.module_name": -99, // for MODULE.bazel
-	"single_version_override.module_name":   -99, // for MODULE.bazel
-	"bazel_dep.version":                     -98, // for MODULE.bazel
-	"module.version":                        -98, // for MODULE.bazel
-	"gwt_name":                              -98,
-	"package_name":                          -97,
-	"visible_node_name":                     -96, // for boq_initial_css_modules and boq_jswire_test_suite
-	"size":                                  -95,
-	"timeout":                               -94,
-	"testonly":                              -93,
-	"src":                                   -92,
-	"srcdir":                                -91,
-	"srcs":                                  -90,
-	"out":                                   -89,
-	"outs":                                  -88,
-	"hdrs":                                  -87,
-	"has_services":                          -86, // before api versions, for proto
-	"include":                               -85, // before exclude, for glob
-	"of":                                    -84, // for check_dependencies
-	"baseline":                              -83, // for searchbox_library
-	// All others sort here, at 0.
-	"destdir":        1,
-	"exports":        2,
-	"runtime_deps":   3,
-	"deps":           4,
-	"implementation": 5,
-	"implements":     6,
-	"alwayslink":     7,
-}
+//
+// Deprecated: Use github.com/bazel-contrib/buildtools/v10/tables.NamePriority instead.
+//
+//go:linkname NamePriority github.com/bazel-contrib/buildtools/v10/tables.NamePriority
+var NamePriority map[string]int
 
-var StripLabelLeadingSlashes = false
+// Deprecated: Use github.com/bazel-contrib/buildtools/v10/tables.StripLabelLeadingSlashes instead.
+//
+//go:linkname StripLabelLeadingSlashes github.com/bazel-contrib/buildtools/v10/tables.StripLabelLeadingSlashes
+var StripLabelLeadingSlashes bool
 
-var ShortenAbsoluteLabelsToRelative = false
+// Deprecated: Use github.com/bazel-contrib/buildtools/v10/tables.ShortenAbsoluteLabelsToRelative instead.
+//
+//go:linkname ShortenAbsoluteLabelsToRelative github.com/bazel-contrib/buildtools/v10/tables.ShortenAbsoluteLabelsToRelative
+var ShortenAbsoluteLabelsToRelative bool
 
 // AndroidNativeRules lists all Android rules that are being migrated from Native to Starlark.
-var AndroidNativeRules = []string{
-	"aar_import",
-	"android_binary",
-	"android_device",
-	"android_instrumentation_test",
-	"android_library",
-	"android_local_test",
-	"android_ndk_respository",
-	"android_sdk_repository",
-}
+//
+// Deprecated: Use github.com/bazel-contrib/buildtools/v10/tables.AndroidNativeRules instead.
+//
+//go:linkname AndroidNativeRules github.com/bazel-contrib/buildtools/v10/tables.AndroidNativeRules
+var AndroidNativeRules []string
 
 // AndroidLoadPath is the load path for the Starlark Android Rules.
-var AndroidLoadPath = "@rules_android//android:rules.bzl"
+//
+// Deprecated: Use github.com/bazel-contrib/buildtools/v10/tables.AndroidLoadPath instead.
+//
+//go:linkname AndroidLoadPath github.com/bazel-contrib/buildtools/v10/tables.AndroidLoadPath
+var AndroidLoadPath string
 
 // CcLoadPathPrefix is the load path for the Starlark C++ Rules.
-var CcLoadPathPrefix = "@rules_cc//cc"
+//
+// Deprecated: Use github.com/bazel-contrib/buildtools/v10/tables.CcLoadPathPrefix instead.
+//
+//go:linkname CcLoadPathPrefix github.com/bazel-contrib/buildtools/v10/tables.CcLoadPathPrefix
+var CcLoadPathPrefix string
 
 // JavaLoadPathPrefix is the load package for the Starlark Java Rules.
-var JavaLoadPathPrefix = "@rules_java//java"
+//
+// Deprecated: Use github.com/bazel-contrib/buildtools/v10/tables.JavaLoadPathPrefix instead.
+//
+//go:linkname JavaLoadPathPrefix github.com/bazel-contrib/buildtools/v10/tables.JavaLoadPathPrefix
+var JavaLoadPathPrefix string
 
 // ShellLoadPathPrefix is the load package for the Starlark Shell Rules.
-var ShellLoadPathPrefix = "@rules_shell//shell"
+//
+// Deprecated: Use github.com/bazel-contrib/buildtools/v10/tables.ShellLoadPathPrefix instead.
+//
+//go:linkname ShellLoadPathPrefix github.com/bazel-contrib/buildtools/v10/tables.ShellLoadPathPrefix
+var ShellLoadPathPrefix string
 
 // PyNativeRules lists all Python rules that are being migrated from Native to Starlark.
-var PyNativeRules = []string{
-	"py_library",
-	"py_binary",
-	"py_test",
-	"py_runtime",
-}
+//
+// Deprecated: Use github.com/bazel-contrib/buildtools/v10/tables.PyNativeRules instead.
+//
+//go:linkname PyNativeRules github.com/bazel-contrib/buildtools/v10/tables.PyNativeRules
+var PyNativeRules []string
 
 // PyLoadPath is the load path for the Starlark Python Rules.
-var PyLoadPath = "@rules_python//python:defs.bzl"
+//
+// Deprecated: Use github.com/bazel-contrib/buildtools/v10/tables.PyLoadPath instead.
+//
+//go:linkname PyLoadPath github.com/bazel-contrib/buildtools/v10/tables.PyLoadPath
+var PyLoadPath string
 
 // ProtoLoadPathPrefix is the load path prefix for the Starlark Proto Rules.
-var ProtoLoadPathPrefix = "@protobuf//bazel"
+//
+// Deprecated: Use github.com/bazel-contrib/buildtools/v10/tables.ProtoLoadPathPrefix instead.
+//
+//go:linkname ProtoLoadPathPrefix github.com/bazel-contrib/buildtools/v10/tables.ProtoLoadPathPrefix
+var ProtoLoadPathPrefix string
 
 // ModuleToLegacyRepoName contains the mapping from module name to WORKSPACE repository name
 // for modules with load fixes if those names are different.
-var ModuleToLegacyRepoName = map[string]string{
-	"protobuf": "com_google_protobuf",
-}
+//
+// Deprecated: Use github.com/bazel-contrib/buildtools/v10/tables.ModuleToLegacyRepoName instead.
+//
+//go:linkname ModuleToLegacyRepoName github.com/bazel-contrib/buildtools/v10/tables.ModuleToLegacyRepoName
+var ModuleToLegacyRepoName map[string]string
 
 // IsModuleOverride contains the names of all Bzlmod module overrides available in MODULE.bazel.
-var IsModuleOverride = map[string]bool{
-	"archive_override":          true,
-	"git_override":              true,
-	"local_path_override":       true,
-	"multiple_version_override": true,
-	"single_version_override":   true,
-}
+//
+// Deprecated: Use github.com/bazel-contrib/buildtools/v10/tables.IsModuleOverride instead.
+//
+//go:linkname IsModuleOverride github.com/bazel-contrib/buildtools/v10/tables.IsModuleOverride
+var IsModuleOverride map[string]bool
 
 // AllowedSymbolLoadLocations contains locations for loading rules that are allowed to be used.
-var AllowedSymbolLoadLocations = map[string]map[string]bool{}
+//
+// Deprecated: Use github.com/bazel-contrib/buildtools/v10/tables.AllowedSymbolLoadLocations instead.
+//
+//go:linkname AllowedSymbolLoadLocations github.com/bazel-contrib/buildtools/v10/tables.AllowedSymbolLoadLocations
+var AllowedSymbolLoadLocations map[string]map[string]bool
 
 // OverrideTables allows a user of the build package to override the special-case rules. The user-provided tables replace the built-in tables.
+//
+// Deprecated: Use github.com/bazel-contrib/buildtools/v10/tables.OverrideTables instead.
+//
+//go:fix inline
 func OverrideTables(labelArg, denylist, listArg, sortableListArg, sortDenylist, sortAllowlist map[string]bool, namePriority map[string]int, stripLabelLeadingSlashes, shortenAbsoluteLabelsToRelative bool, symbolLoadLocation map[string][]string) {
-	IsLabelArg = labelArg
-	LabelDenylist = denylist
-	IsListArg = listArg
-	IsSortableListArg = sortableListArg
-	SortableDenylist = sortDenylist
-	SortableAllowlist = sortAllowlist
-	NamePriority = namePriority
-	StripLabelLeadingSlashes = stripLabelLeadingSlashes
-	ShortenAbsoluteLabelsToRelative = shortenAbsoluteLabelsToRelative
-
-	AllowedSymbolLoadLocations = map[string]map[string]bool{}
-	for k, v := range symbolLoadLocation {
-		locations := map[string]bool{}
-		for _, l := range v {
-			locations[l] = true
-		}
-		AllowedSymbolLoadLocations[k] = locations
-	}
+	tables.OverrideTables(labelArg, denylist, listArg, sortableListArg, sortDenylist, sortAllowlist, namePriority, stripLabelLeadingSlashes, shortenAbsoluteLabelsToRelative, symbolLoadLocation)
 }
 
 // MergeTables allows a user of the build package to override the special-case rules. The user-provided tables are merged into the built-in tables.
+//
+// Deprecated: Use github.com/bazel-contrib/buildtools/v10/tables.MergeTables instead.
+//
+//go:fix inline
 func MergeTables(labelArg, denylist, listArg, sortableListArg, sortDenylist, sortAllowlist map[string]bool, namePriority map[string]int, stripLabelLeadingSlashes, shortenAbsoluteLabelsToRelative bool, symbolLoadLocation map[string][]string) {
-	for k, v := range labelArg {
-		IsLabelArg[k] = v
-	}
-	for k, v := range denylist {
-		LabelDenylist[k] = v
-	}
-	for k, v := range listArg {
-		IsListArg[k] = v
-	}
-	for k, v := range sortableListArg {
-		IsSortableListArg[k] = v
-	}
-	for k, v := range sortDenylist {
-		SortableDenylist[k] = v
-	}
-	for k, v := range sortAllowlist {
-		SortableAllowlist[k] = v
-	}
-	for k, v := range namePriority {
-		NamePriority[k] = v
-	}
-	StripLabelLeadingSlashes = stripLabelLeadingSlashes || StripLabelLeadingSlashes
-	ShortenAbsoluteLabelsToRelative = shortenAbsoluteLabelsToRelative || ShortenAbsoluteLabelsToRelative
-
-	for k, v := range symbolLoadLocation {
-		locations := map[string]bool{}
-		for _, l := range v {
-			locations[l] = true
-		}
-		AllowedSymbolLoadLocations[k] = locations
-	}
+	tables.MergeTables(labelArg, denylist, listArg, sortableListArg, sortDenylist, sortAllowlist, namePriority, stripLabelLeadingSlashes, shortenAbsoluteLabelsToRelative, symbolLoadLocation)
 }

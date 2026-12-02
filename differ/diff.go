@@ -18,117 +18,21 @@ limitations under the License.
 package differ
 
 import (
-	"fmt"
-	"os"
-	"os/exec"
-	"runtime"
-	"strings"
+	"github.com/bazel-contrib/buildtools/v10/differ"
 )
 
-// Invocation of different diff commands, according to environment variables.
-
 // A Differ describes how to invoke diff.
-type Differ struct {
-	Cmd       string   // command
-	MultiDiff bool     // diff accepts list of multiple pairs
-	Args      []string // accumulated arguments
-}
-
-// run runs the given command with args.
-func (d *Differ) run(command string, args ...string) error {
-	// The special diff command ":" means don't run anything.
-	if d.Cmd == ":" {
-		return nil
-	}
-
-	// Pass args to bash and reference with $@ to avoid shell injection in args.
-	var cmd *exec.Cmd
-	if command == "FC" {
-		cmd = exec.Command(command, "/T")
-	} else {
-		cmd = exec.Command("/usr/bin/env", "bash", "-c", command+` "$@"`, "--")
-	}
-	cmd.Args = append(cmd.Args, args...)
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	if err := cmd.Start(); err != nil {
-		// Couldn't even start bash. Worth reporting.
-		return fmt.Errorf("buildifier: %s: %v", command, err)
-	}
-
-	// Assume bash reported anything else worth reporting.
-	// As long as the program started (above), we don't care about the
-	// exact exit status. In the most common case, the diff command
-	// will exit 1, because there are diffs, causing bash to exit 1.
-	return cmd.Wait()
-}
-
-// Show diffs old and new.
-// For a single-pair diff program, Show runs the diff program before returning.
-// For a multi-pair diff program, Show records the pair for later use by Run.
-func (d *Differ) Show(old, new string) error {
-	if !d.MultiDiff {
-		return d.run(d.Cmd, old, new)
-	}
-
-	d.Args = append(d.Args, ":", old, new)
-	return nil
-}
-
-// Run runs any pending diffs.
-// For a single-pair diff program, Show already ran diff; Run is a no-op.
-// For a multi-pair diff program, Run displays the diffs queued by Show.
-func (d *Differ) Run() error {
-	if !d.MultiDiff {
-		return nil
-	}
-
-	if len(d.Args) == 0 {
-		return nil
-	}
-	return d.run(d.Cmd, d.Args...)
-}
+//
+// Deprecated: Use github.com/bazel-contrib/buildtools/v10/differ.Differ instead.
+//
+//go:fix inline
+type Differ = differ.Differ
 
 // Find returns the differ to use, using various environment variables.
+//
+// Deprecated: Use github.com/bazel-contrib/buildtools/v10/differ.Find instead.
+//
+//go:fix inline
 func Find() (*Differ, bool) {
-	d := &Differ{}
-	deprecationWarning := false
-	if cmd := os.Getenv("BUILDIFIER_DIFF"); cmd != "" {
-		deprecationWarning = true
-		d.Cmd = cmd
-	}
-
-	// Load MultiDiff setting from environment.
-	knowMultiDiff := false
-	if md := os.Getenv("BUILDIFIER_MULTIDIFF"); md == "0" || md == "1" {
-		deprecationWarning = true
-		d.MultiDiff = md == "1"
-		knowMultiDiff = true
-	}
-
-	if d.Cmd != "" {
-		if !knowMultiDiff {
-			lower := strings.ToLower(d.Cmd)
-			d.MultiDiff = strings.Contains(lower, "tkdiff") &&
-				isatty(1) && os.Getenv("DISPLAY") != ""
-		}
-	} else {
-		if !knowMultiDiff {
-			d.MultiDiff = isatty(1) && os.Getenv("DISPLAY") != ""
-			if d.MultiDiff {
-				deprecationWarning = true
-			}
-		}
-		if d.MultiDiff {
-			d.Cmd = "tkdiff"
-		} else {
-			if runtime.GOOS == "windows" {
-				deprecationWarning = true
-				d.Cmd = "FC"
-			} else {
-				d.Cmd = "diff --unified"
-			}
-		}
-	}
-	return d, deprecationWarning
+	return differ.Find()
 }

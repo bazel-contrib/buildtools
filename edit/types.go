@@ -19,59 +19,50 @@ limitations under the License.
 package edit
 
 import (
-	buildpb "github.com/bazelbuild/buildtools/build_proto"
-	"github.com/bazelbuild/buildtools/lang"
-	"github.com/bazelbuild/buildtools/tables"
+	"github.com/bazel-contrib/buildtools/v10/edit"
 )
 
-var typeOf = lang.TypeOf
-
 // IsList returns true for all attributes whose type is a list.
+//
+// Deprecated: Use github.com/bazel-contrib/buildtools/v10/edit.IsList instead.
+//
+//go:fix inline
 func IsList(attr string) bool {
-	overrideValue, isOverridden := tables.IsListArg[attr]
-	if isOverridden {
-		return overrideValue
-	}
-	// It stands to reason that a sortable list must be a list.
-	isSortableList := tables.IsSortableListArg[attr]
-	if isSortableList {
-		return true
-	}
-	ty := typeOf[attr]
-	return ty == buildpb.Attribute_STRING_LIST ||
-		ty == buildpb.Attribute_LABEL_LIST ||
-		ty == buildpb.Attribute_OUTPUT_LIST ||
-		ty == buildpb.Attribute_FILESET_ENTRY_LIST ||
-		ty == buildpb.Attribute_INTEGER_LIST ||
-		ty == buildpb.Attribute_LICENSE ||
-		ty == buildpb.Attribute_DISTRIBUTION_SET
+	return edit.IsList(attr)
 }
 
 // IsIntList returns true for all attributes whose type is an int list.
+//
+// Deprecated: Use github.com/bazel-contrib/buildtools/v10/edit.IsIntList instead.
+//
+//go:fix inline
 func IsIntList(attr string) bool {
-	return typeOf[attr] == buildpb.Attribute_INTEGER_LIST
+	return edit.IsIntList(attr)
 }
 
 // IsString returns true for all attributes whose type is a string or a label.
+//
+// Deprecated: Use github.com/bazel-contrib/buildtools/v10/edit.IsString instead.
+//
+//go:fix inline
 func IsString(attr string) bool {
-	ty := typeOf[attr]
-	return ty == buildpb.Attribute_LABEL ||
-		ty == buildpb.Attribute_STRING ||
-		ty == buildpb.Attribute_OUTPUT
+	return edit.IsString(attr)
 }
 
 // IsStringDict returns true for all attributes whose type is a string dictionary.
+//
+// Deprecated: Use github.com/bazel-contrib/buildtools/v10/edit.IsStringDict instead.
+//
+//go:fix inline
 func IsStringDict(attr string) bool {
-	return typeOf[attr] == buildpb.Attribute_STRING_DICT
+	return edit.IsStringDict(attr)
 }
 
 // ContainsLabels returns true for all attributes whose type is a label or a label list.
+//
+// Deprecated: Use github.com/bazel-contrib/buildtools/v10/edit.ContainsLabels instead.
+//
+//go:fix inline
 func ContainsLabels(kind, attr string) bool {
-	if kind == "package_group" && attr == "packages" {
-		// "package_group" is a special rule and its "packages" attribute is not a list of labels.
-		return false
-	}
-	ty := typeOf[attr]
-	return ty == buildpb.Attribute_LABEL_LIST ||
-		ty == buildpb.Attribute_LABEL
+	return edit.ContainsLabels(kind, attr)
 }

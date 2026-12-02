@@ -17,19 +17,45 @@ limitations under the License.
 // Package config provides environment specific configuration elements to unused_deps
 package config
 
+import (
+	_ "github.com/bazel-contrib/buildtools/v10/config"
+	_ "unsafe"
+)
+
+// Deprecated: Use the identically named variables in github.com/bazel-contrib/buildtools/v10/config instead.
 var (
 	// DefaultBuildTool should be used to build and extract deps
-	DefaultBuildTool = "bazel"
+	//
+	//go:linkname DefaultBuildTool github.com/bazel-contrib/buildtools/v10/config.DefaultBuildTool
+	DefaultBuildTool string
+
 	// BuildToolHelp message for above
-	BuildToolHelp = "the build executable (like bazel)"
+	//
+	//go:linkname BuildToolHelp github.com/bazel-contrib/buildtools/v10/config.BuildToolHelp
+	BuildToolHelp string
+
 	// ExtraActionFileNameHelp help for extra actions
-	ExtraActionFileNameHelp = "When specified, just prints suspected unused deps."
+	//
+	//go:linkname ExtraActionFileNameHelp github.com/bazel-contrib/buildtools/v10/config.ExtraActionFileNameHelp
+	ExtraActionFileNameHelp string
+
 	// DefaultBinDir is used to query for Bazel's bazel-bin directory.
-	DefaultBinDir = "bazel-bin"
+	//
+	//go:linkname DefaultBinDir github.com/bazel-contrib/buildtools/v10/config.DefaultBinDir
+	DefaultBinDir string
+
 	// DefaultOutputBase is used to query for Bazel's output base directory.
-	DefaultOutputBase = "output_base"
+	//
+	//go:linkname DefaultOutputBase github.com/bazel-contrib/buildtools/v10/config.DefaultOutputBase
+	DefaultOutputBase string
+
 	// DefaultOutputPath is used to query for Bazel's bazel-out directory.
-	DefaultOutputPath = "output_path"
+	//
+	//go:linkname DefaultOutputPath github.com/bazel-contrib/buildtools/v10/config.DefaultOutputPath
+	DefaultOutputPath string
+
 	// DefaultExtraBuildFlags is internal-only
-	DefaultExtraBuildFlags = []string{}
+	//
+	//go:linkname DefaultExtraBuildFlags github.com/bazel-contrib/buildtools/v10/config.DefaultExtraBuildFlags
+	DefaultExtraBuildFlags []string
 )
