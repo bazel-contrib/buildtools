@@ -50,6 +50,8 @@ func skip(info os.FileInfo) bool {
 // If respectIgnores is true, directories ignored by Bazel (via .bazelignore or
 // ignore_directories() in REPO.bazel) are skipped, including directories passed
 // explicitly. Files passed explicitly are always returned.
+// TODO(#1530): Accept the user's -exclude patterns as well, applied whether or
+// not respectIgnores is set.
 func Directories(args []string, respectIgnores bool) ([]string, error) {
 	files := []string{}
 	ignoreRulesByRoot := make(map[string]*wspace.IgnoreRules)

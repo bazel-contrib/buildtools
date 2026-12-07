@@ -116,6 +116,9 @@ type Config struct {
 	// .bazelignore or by ignore_directories() in REPO.bazel when finding
 	// starlark files recursively (default true)
 	RespectIgnores bool `json:"respect_ignores"`
+	// TODO(#1530): Add a repeatable -exclude flag and an "exclude" key for
+	// glob patterns, relative to the workspace root, that buildifier skips in
+	// addition to (and independently of) the directories Bazel ignores.
 	// Verbose instructs buildifier to output verbose diagnostics
 	Verbose bool `json:"verbose,omitempty"`
 	// DiffCommand is the command to run when the formatting mode is diff

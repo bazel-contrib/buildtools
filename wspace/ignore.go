@@ -33,6 +33,9 @@ import (
 // IgnoreRules describes the directories of a repository that Bazel ignores, as
 // configured by the .bazelignore file and the ignore_directories() function in
 // the REPO.bazel file.
+// TODO(#1530): Allow callers to add their own glob patterns, such as from
+// buildifier's -exclude flag. Use checkGlob to validate them, but report
+// invalid user patterns as errors rather than as warnings.
 type IgnoreRules struct {
 	// prefixes are repository-relative paths from .bazelignore.
 	prefixes []string
