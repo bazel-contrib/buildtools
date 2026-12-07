@@ -191,7 +191,7 @@ func (b *buildifier) run(args []string) int {
 	} else {
 		files := args
 		if b.config.Recursive {
-			excluder, err := utils.NewExcluder(b.config.Exclude, b.config.RespectBazelignore)
+			excluder, err := utils.NewExcluder(b.config.Exclude, b.config.RespectIgnores)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "buildifier: %v\n", err)
 				return 3

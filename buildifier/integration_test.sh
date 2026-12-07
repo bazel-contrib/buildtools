@@ -379,8 +379,7 @@ cat > golden/.buildifier.example.json <<EOF
     "unreachable",
     "unsorted-dict-items",
     "unused-variable"
-  ],
-  "respectBazelignore": true
+  ]
 }
 EOF
 
@@ -399,6 +398,16 @@ diff -u test_dir/MODULE.bazel golden/MODULE.bazel.golden
 diff -u test_dir/REPO.bazel golden/REPO.bazel.golden
 diff -u test_dir/VENDOR.bazel golden/VENDOR.bazel.golden
 diff -u test_dir/.buildifier.example.json golden/.buildifier.example.json
+
+# Workspace ignores only apply when requested.
+(
+  cd test_dir
+  echo excluded > .bazelignore
+  "$buildifier" -r -respect_ignores excluded
+  diff -u excluded/nested/excluded.bzl ../golden/excluded.bzl
+  "$buildifier" -r excluded
+  diff -u excluded/nested/excluded.bzl ../golden/test.bzl.golden
+)
 
 # Test run on a directory without -r
 "$buildifier" test_dir || ret=$?

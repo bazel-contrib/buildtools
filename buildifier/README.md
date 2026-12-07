@@ -42,9 +42,9 @@ platform. A pattern matching a directory excludes everything below it:
 buildifier -r -exclude='third_party/**/vendor' -exclude='**/node_modules' .
 ```
 
-By default, the paths listed in the workspace's `.bazelignore` and the patterns
-passed to `ignore_directories()` in its `REPO.bazel` are excluded too. Use
-`-respect_bazelignore=false` to discover them anyway.
+To also skip directories listed in `.bazelignore` or matched by
+`ignore_directories()` in `REPO.bazel`, pass `-respect_ignores` or set
+`"respectIgnores": true` in `.buildifier.json`.
 
 Buildifier supports the following file types: `BUILD`, `WORKSPACE`, `.bzl`, and
 default, the latter is reserved for Starlark files buildifier doesn't know about
