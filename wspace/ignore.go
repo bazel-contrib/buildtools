@@ -271,7 +271,16 @@ func matchesPrefix(patterns, segments []string) bool {
 // any sequence of characters and "?" matches any single character. Unlike
 // path.Match, it gives no special meaning to "[" or "\", because Bazel's
 // glob() doesn't either.
+//
+// Like Bazel's glob(), a name starting with "." only matches a pattern that
+// also starts with ".", except that a bare "*" matches every name.
 func matchSegment(pattern, name string) bool {
+	if pattern == "*" {
+		return true
+	}
+	if strings.HasPrefix(name, ".") && !strings.HasPrefix(pattern, ".") {
+		return false
+	}
 	p, n := []rune(pattern), []rune(name)
 	// After a "*", starP is the pattern position following it and starN is
 	// the position in name up to which the "*" is assumed to match.

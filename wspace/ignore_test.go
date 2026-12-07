@@ -378,6 +378,48 @@ func TestIsIgnored(t *testing.T) {
 			want:  true,
 		},
 		{
+			name:  "star matches leading dot",
+			path:  ".cache",
+			globs: []string{"*"},
+			want:  true,
+		},
+		{
+			name:  "double star matches leading dot",
+			path:  "a/.cache",
+			globs: []string{"**"},
+			want:  true,
+		},
+		{
+			name:  "double star and literal match leading dot",
+			path:  "a/.cache",
+			globs: []string{"**/.cache"},
+			want:  true,
+		},
+		{
+			name:  "wildcard prefix does not match leading dot",
+			path:  ".cache",
+			globs: []string{"*cache"},
+			want:  false,
+		},
+		{
+			name:  "question mark does not match leading dot",
+			path:  ".cache",
+			globs: []string{"?cache"},
+			want:  false,
+		},
+		{
+			name:  "explicit leading dot matches",
+			path:  ".cache",
+			globs: []string{".c*"},
+			want:  true,
+		},
+		{
+			name:  "pattern inside dot directory",
+			path:  ".config/tmp",
+			globs: []string{".config/*"},
+			want:  true,
+		},
+		{
 			name:  "root is never ignored",
 			path:  ".",
 			globs: []string{"**"},
