@@ -144,6 +144,12 @@ func TestExcluderRespectsBazelignoreAndIgnoreDirectories(t *testing.T) {
 		"REPO.bazel":   "ignore_directories([\"**/node_modules\", \"vendor/*\", \"web/[id]\", \"*_out\"])\n",
 	})
 
+	// On Windows, the backslash in the last literal entry is a separator.
+	backslashEntry := `lit[?]\*`
+	if runtime.GOOS == "windows" {
+		backslashEntry = "lit[?]/*"
+	}
+
 	for _, respect := range []bool{true, false} {
 		e, err := newExcluder(root, []string{"vendor/*.bzl"}, respect)
 		if err != nil {
@@ -165,7 +171,7 @@ func TestExcluderRespectsBazelignoreAndIgnoreDirectories(t *testing.T) {
 			// .bazelignore entries are literal paths.
 			{"lit*eral", true, respect},
 			{"litteral", true, false},
-			{`lit[?]\*`, true, respect},
+			{backslashEntry, true, respect},
 			{`lit[?]\x`, true, false},
 			{"web/[id]", true, respect},
 			{"web/i", true, false},
@@ -194,6 +200,7 @@ func TestCleanIgnoredPath(t *testing.T) {
 		{"./a//b/", false, "a/b", true, false},
 		{`third_party\vendor`, false, `third_party\vendor`, true, false},
 		{`third_party\vendor\`, true, "third_party/vendor", true, false},
+		{`lit[?]\*`, true, "lit[?]/*", true, false},
 		{`..\sibling`, true, "", false, false},
 		{"../sibling", false, "", false, false},
 		{".", false, "", false, false},
