@@ -36,7 +36,8 @@ import (
 // Patterns are relative to the workspace root, so that they mean the same
 // thing wherever buildifier runs and wherever they are configured, e.g. in
 // .buildifier.json. A pattern matching a directory excludes all of its
-// contents. Only explicit -exclude patterns can exclude individual files.
+// contents. Only explicit -exclude patterns can exclude individual files, and
+// those ending in a slash match directories only.
 type Excluder struct {
 	patterns []excludePattern
 }
@@ -84,7 +85,10 @@ func (e *Excluder) add(pattern string, dirsOnly bool) error {
 	if strings.HasPrefix(pattern, "/") {
 		return errors.New("patterns are relative to the workspace root")
 	}
-	segments := strings.Split(strings.TrimSuffix(pattern, "/"), "/")
+	if trimmed, ok := strings.CutSuffix(pattern, "/"); ok {
+		pattern, dirsOnly = trimmed, true
+	}
+	segments := strings.Split(pattern, "/")
 	for _, segment := range segments {
 		switch {
 		case segment == "" || segment == "." || segment == "..":

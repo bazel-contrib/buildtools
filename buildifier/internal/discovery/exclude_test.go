@@ -47,7 +47,10 @@ func TestExcluderMatchesGlobSyntax(t *testing.T) {
 	}{
 		{"vendor", "vendor", true},
 		{"vendor", "a/vendor", false},
-		{"vendor/", "vendor", true},
+		{"vendor/", "vendor", false},
+		{"vendor/", "vendor/BUILD", true},
+		{"**/build/", "pkg/build", false},
+		{"**/build/", "pkg/build/defs.bzl", true},
 		{"**/node_modules", "node_modules", true},
 		{"**/node_modules", "a/b/node_modules", true},
 		{"**/node_modules", "a/node_modules_x", false},
