@@ -194,4 +194,13 @@ func TestExpandDirectoriesSymlinks(t *testing.T) {
 	if !reflect.DeepEqual(files, want) {
 		t.Errorf("ExpandDirectories() = %q, want %q", files, want)
 	}
+
+	args := []string{"dangling.bzl", "file.bzl"}
+	files, err = ExpandDirectories(args, []string{"dangling.bzl"}, false)
+	if err != nil || !reflect.DeepEqual(files, []string{"file.bzl"}) {
+		t.Errorf("ExpandDirectories with excluded link = %q, %v; want [file.bzl], nil", files, err)
+	}
+	if _, err := ExpandDirectories(args, []string{"other.bzl"}, false); !os.IsNotExist(err) {
+		t.Errorf("ExpandDirectories with included link returned %v, want a missing target error", err)
+	}
 }

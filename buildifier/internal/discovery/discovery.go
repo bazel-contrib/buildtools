@@ -51,13 +51,6 @@ func ExpandDirectories(args []string, patterns []string, respectIgnores bool) ([
 		if err != nil {
 			return []string{}, err
 		}
-		symlink := info.Mode()&os.ModeSymlink != 0
-		if symlink {
-			info, err = os.Stat(arg)
-			if err != nil {
-				return []string{}, err
-			}
-		}
 
 		var excluder *Excluder
 		var rel string
@@ -80,11 +73,20 @@ func ExpandDirectories(args []string, patterns []string, respectIgnores bool) ([
 			}
 		}
 
+		if info.Mode()&os.ModeSymlink != 0 {
+			target, err := os.Stat(arg)
+			if err != nil {
+				return []string{}, err
+			}
+			if target.IsDir() {
+				continue
+			}
+		}
 		if !info.IsDir() {
 			files = append(files, arg)
 			continue
 		}
-		if symlink || info.Name() == ".git" {
+		if info.Name() == ".git" {
 			continue
 		}
 		if err := walk(arg, rel, excluder, &files); err != nil {
