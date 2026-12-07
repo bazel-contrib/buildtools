@@ -283,13 +283,21 @@ func TestCalculateDifference(t *testing.T) {
 			end:         4,
 			replacement: "",
 		},
+		{
+			// Don’t break up UTF-8 code unit sequences.
+			before:      "êé",
+			after:       "éê",
+			start:       0,
+			end:         4,
+			replacement: "éê",
+		},
 	}
 
 	for _, tc := range tests {
-		before := []byte(tc.before)
-		after := []byte(tc.after)
+		before := tc.before
+		after := tc.after
 
-		start, end, replacement := calculateDifference(&before, &after)
+		start, end, replacement := calculateDifference(before, after)
 
 		if start != tc.start || end != tc.end || replacement != tc.replacement {
 			t.Errorf("Wrong difference for %q and %q: want %d, %d, %q, got %d, %d, %q",
