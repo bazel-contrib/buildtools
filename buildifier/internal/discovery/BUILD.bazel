@@ -21,6 +21,7 @@ go_test(
         "exclude_test.go",
     ],
     embed = [":discovery"],
+    deps = ["//wspace"],
 )
 
 alias(

@@ -422,6 +422,26 @@ diff -u test_dir/.buildifier.example.json golden/.buildifier.example.json
   diff -u test_dir/untouched.bzl golden/excluded.bzl
 )
 
+# A nested workspace is also subject to the ignores of the workspace around
+# it, wherever the search starts.
+(
+  mkdir -p nested_ws/e2e
+  touch nested_ws/MODULE.bazel nested_ws/e2e/MODULE.bazel
+  echo e2e > nested_ws/.bazelignore
+  cp golden/excluded.bzl nested_ws/e2e/defs.bzl
+  "$buildifier" -r -respect_ignores nested_ws nested_ws/e2e nested_ws/e2e/defs.bzl
+  (cd nested_ws/e2e && "$buildifier" -r -respect_ignores .)
+  diff -u nested_ws/e2e/defs.bzl golden/excluded.bzl
+)
+
+# An invalid exclude pattern is reported even without -r.
+(
+  ret=0
+  "$buildifier" -exclude='/abs/**' test.bzl 2> stderr || ret=$?
+  [[ $ret -eq 2 ]] || die "Invalid exclude pattern: expected exit 2, got $ret"
+  grep -Fq 'invalid exclude pattern "/abs/**"' stderr || die "Missing exclude pattern diagnostic"
+)
+
 # Test run on a directory without -r
 "$buildifier" test_dir || ret=$?
 if [[ $ret -ne 3 ]]; then
