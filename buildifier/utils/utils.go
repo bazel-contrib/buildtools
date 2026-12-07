@@ -19,6 +19,7 @@ limitations under the License.
 package utils
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -112,8 +113,9 @@ func ExpandDirectories(args *[]string, respectBazelignore bool) ([]string, error
 }
 
 // findIgnoreRules returns the absolute workspace root containing dir and its
-// ignore rules, caching the rules per workspace root. It returns nil rules if
-// dir is not inside a workspace.
+// ignore rules, caching the rules per workspace root. Warnings about the rules
+// are printed to stderr when they are first loaded. It returns nil rules if dir
+// is not inside a workspace.
 func findIgnoreRules(dir string, cache map[string]*wspace.IgnoreRules) (string, *wspace.IgnoreRules, error) {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
@@ -127,6 +129,9 @@ func findIgnoreRules(dir string, cache map[string]*wspace.IgnoreRules) (string, 
 	if !ok {
 		if rules, err = wspace.LoadIgnoreRules(root); err != nil {
 			return "", nil, err
+		}
+		for _, w := range rules.Warnings() {
+			fmt.Fprintf(os.Stderr, "buildifier: warning: %s\n", w)
 		}
 		cache[root] = rules
 	}

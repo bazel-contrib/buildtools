@@ -38,6 +38,9 @@ type IgnoreRules struct {
 	prefixes []string
 	// globs are repository-relative glob patterns from REPO.bazel.
 	globs []string
+	// warnings describe arguments to ignore_directories() that could not be
+	// used because they are not string literals.
+	warnings []string
 }
 
 // LoadIgnoreRules reads the ignore rules for the repository rooted at root.
@@ -46,11 +49,21 @@ type IgnoreRules struct {
 // Errors from both files are reported together.
 func LoadIgnoreRules(root string) (*IgnoreRules, error) {
 	prefixes, bazelignoreErr := readBazelignore(filepath.Join(root, ".bazelignore"))
-	globs, repoErr := readIgnoreDirectories(filepath.Join(root, "REPO.bazel"))
+	globs, warnings, repoErr := readIgnoreDirectories(filepath.Join(root, "REPO.bazel"))
 	if err := errors.Join(bazelignoreErr, repoErr); err != nil {
 		return nil, err
 	}
-	return &IgnoreRules{prefixes: prefixes, globs: globs}, nil
+	return &IgnoreRules{prefixes: prefixes, globs: globs, warnings: warnings}, nil
+}
+
+// Warnings returns messages about ignore_directories() arguments in REPO.bazel
+// that were skipped because they are not string literals. Bazel evaluates such
+// expressions, so the skipped directories may not be ignored as expected.
+func (r *IgnoreRules) Warnings() []string {
+	if r == nil {
+		return nil
+	}
+	return r.warnings
 }
 
 // readBazelignore returns the list of ignored prefixes from a .bazelignore file.
@@ -85,20 +98,27 @@ func readBazelignore(filename string) ([]string, error) {
 }
 
 // readIgnoreDirectories returns the string literals passed to the
-// ignore_directories() function in a REPO.bazel file. It returns an empty list
-// if the file does not exist.
-func readIgnoreDirectories(filename string) ([]string, error) {
+// ignore_directories() function in a REPO.bazel file, along with warnings for
+// any arguments that are not string literals. It returns an empty list if the
+// file does not exist.
+func readIgnoreDirectories(filename string) ([]string, []string, error) {
 	globs := []string{}
+	var warnings []string
 
 	data, err := os.ReadFile(filename)
 	if errors.Is(err, fs.ErrNotExist) {
-		return globs, nil
+		return globs, nil, nil
 	} else if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	f, err := build.ParseRepo(filename, data)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+
+	warn := func(expr build.Expr, format string, args ...interface{}) {
+		start, _ := expr.Span()
+		warnings = append(warnings, fmt.Sprintf("%s:%d:%d: %s", filename, start.Line, start.LineRune, fmt.Sprintf(format, args...)))
 	}
 
 	for _, stmt := range f.Stmt {
@@ -112,22 +132,26 @@ func readIgnoreDirectories(filename string) ([]string, error) {
 		for _, arg := range call.List {
 			if assign, ok := arg.(*build.AssignExpr); ok {
 				if ident, ok := assign.LHS.(*build.Ident); !ok || ident.Name != "dirs" {
+					warn(arg, "skipping unknown argument to ignore_directories()")
 					continue
 				}
 				arg = assign.RHS
 			}
 			list, ok := arg.(*build.ListExpr)
 			if !ok {
+				warn(arg, "skipping ignore_directories() argument that is not a list literal")
 				continue
 			}
 			for _, elem := range list.List {
 				if str, ok := elem.(*build.StringExpr); ok {
 					globs = append(globs, str.Value)
+				} else {
+					warn(elem, "skipping ignore_directories() entry that is not a string literal")
 				}
 			}
 		}
 	}
-	return globs, nil
+	return globs, warnings, nil
 }
 
 // IsIgnored returns true if the slash-separated, repository-relative path rel
@@ -149,12 +173,9 @@ func (r *IgnoreRules) IsIgnored(rel string) bool {
 	}
 	segments := strings.Split(rel, "/")
 	for _, glob := range r.globs {
-		patterns := strings.Split(glob, "/")
 		// A directory is ignored if it or any of its parents matches.
-		for i := 1; i <= len(segments); i++ {
-			if matchSegments(patterns, segments[:i]) {
-				return true
-			}
+		if matchesPrefix(strings.Split(glob, "/"), segments) {
+			return true
 		}
 	}
 	return false
@@ -173,26 +194,44 @@ func (r *IgnoreRules) IsIgnoredPath(root, p string) bool {
 	return r.IsIgnored(filepath.ToSlash(rel))
 }
 
-// matchSegments matches path segments against glob pattern segments, following
-// the semantics of Bazel's glob(): "**" matches zero or more segments, and other
-// pattern segments may contain "*" and "?" wildcards.
-func matchSegments(patterns, segments []string) bool {
-	for len(patterns) > 0 {
-		if patterns[0] == "**" {
-			for i := 0; i <= len(segments); i++ {
-				if matchSegments(patterns[1:], segments[i:]) {
-					return true
-				}
-			}
-			return false
+// matchesPrefix reports whether glob pattern segments match a non-empty
+// leading part of the path segments, following the semantics of Bazel's glob():
+// "**" matches zero or more segments, and other pattern segments may contain "*"
+// and "?" wildcards. Results are memoized so that patterns with several "**"
+// segments take time proportional to len(patterns) * len(segments).
+func matchesPrefix(patterns, segments []string) bool {
+	const (
+		unknown = iota
+		matched
+		unmatched
+	)
+	memo := make([]byte, (len(patterns)+1)*(len(segments)+1))
+
+	var match func(pi, si int) bool
+	match = func(pi, si int) bool {
+		if pi == len(patterns) {
+			// The pattern matched segments[:si]. This may be empty only if the
+			// pattern consists of "**" segments, which match any path anyway.
+			return true
 		}
-		if len(segments) == 0 {
-			return false
+		state := &memo[pi*(len(segments)+1)+si]
+		if *state != unknown {
+			return *state == matched
 		}
-		if ok, err := path.Match(patterns[0], segments[0]); err != nil || !ok {
-			return false
+		var ok bool
+		switch {
+		case patterns[pi] == "**":
+			ok = match(pi+1, si) || (si < len(segments) && match(pi, si+1))
+		case si < len(segments):
+			segmentOK, err := path.Match(patterns[pi], segments[si])
+			ok = err == nil && segmentOK && match(pi+1, si+1)
 		}
-		patterns, segments = patterns[1:], segments[1:]
+		if ok {
+			*state = matched
+		} else {
+			*state = unmatched
+		}
+		return ok
 	}
-	return len(segments) == 0
+	return match(0, 0)
 }

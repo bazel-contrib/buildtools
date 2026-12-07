@@ -23,6 +23,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestReadBazelignore(t *testing.T) {
@@ -105,6 +106,7 @@ func TestReadIgnoreDirectories(t *testing.T) {
 		name     string
 		repo     string
 		expected []string
+		warnings []string
 		wantErr  bool
 	}{
 		{
@@ -125,9 +127,39 @@ ignore_directories(["foo"])`,
 			expected: []string{"foo"},
 		},
 		{
-			name:     "non-literal entries are skipped",
+			name:     "non-literal entries are skipped with a warning",
 			repo:     `ignore_directories(["foo", BAR, "baz" + "qux"])`,
 			expected: []string{"foo"},
+			warnings: []string{
+				"REPO.bazel:1:28: skipping ignore_directories() entry that is not a string literal",
+				"REPO.bazel:1:33: skipping ignore_directories() entry that is not a string literal",
+			},
+		},
+		{
+			name:     "non-literal list is skipped with a warning",
+			repo:     `ignore_directories(["vendor"] + ["generated"])`,
+			expected: []string{},
+			warnings: []string{
+				"REPO.bazel:1:20: skipping ignore_directories() argument that is not a list literal",
+			},
+		},
+		{
+			name: "variable reference is skipped with a warning",
+			repo: `DIRS = ["vendor"]
+
+ignore_directories(dirs = DIRS)`,
+			expected: []string{},
+			warnings: []string{
+				"REPO.bazel:3:27: skipping ignore_directories() argument that is not a list literal",
+			},
+		},
+		{
+			name:     "unknown keyword argument is skipped with a warning",
+			repo:     `ignore_directories(paths = ["foo"])`,
+			expected: []string{},
+			warnings: []string{
+				"REPO.bazel:1:20: skipping unknown argument to ignore_directories()",
+			},
 		},
 		{
 			name:     "no ignore_directories",
@@ -156,7 +188,7 @@ ignore_directories(["foo"])`,
 				}
 			}
 
-			got, err := readIgnoreDirectories(filename)
+			got, warnings, err := readIgnoreDirectories(filename)
 			if tt.wantErr {
 				if err == nil {
 					t.Errorf("readIgnoreDirectories() = %v, want error", got)
@@ -168,6 +200,13 @@ ignore_directories(["foo"])`,
 			}
 			if !reflect.DeepEqual(got, tt.expected) {
 				t.Errorf("readIgnoreDirectories() = %v, want %v", got, tt.expected)
+			}
+			var relWarnings []string
+			for _, w := range warnings {
+				relWarnings = append(relWarnings, strings.TrimPrefix(w, testDir+string(filepath.Separator)))
+			}
+			if !reflect.DeepEqual(relWarnings, tt.warnings) {
+				t.Errorf("readIgnoreDirectories() warnings = %q, want %q", relWarnings, tt.warnings)
 			}
 		})
 	}
@@ -305,6 +344,30 @@ func TestIsIgnored(t *testing.T) {
 					tt.path, tt.prefixes, tt.globs, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestIsIgnoredManyDoubleStars(t *testing.T) {
+	// Without memoization, matching this pattern against this path explores
+	// hundreds of millions of ways to place the "**" segments.
+	glob := strings.Repeat("**/a/", 10) + "missing"
+	path := strings.TrimSuffix(strings.Repeat("a/", 40), "/")
+	r := &IgnoreRules{globs: []string{glob}}
+
+	done := make(chan bool, 1)
+	go func() { done <- r.IsIgnored(path) }()
+	select {
+	case got := <-done:
+		if got {
+			t.Errorf("IsIgnored(%q) with glob %q = true, want false", path, glob)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatalf("IsIgnored(%q) with glob %q did not finish", path, glob)
+	}
+
+	// The same pattern still matches when the final segment is present.
+	if path := path + "/missing"; !r.IsIgnored(path) {
+		t.Errorf("IsIgnored(%q) with glob %q = false, want true", path, glob)
 	}
 }
 

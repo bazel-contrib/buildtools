@@ -18,6 +18,7 @@ package edit
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -347,7 +348,10 @@ func runTestTargetExpressionToBuildFiles(t *testing.T, buildFileName string) {
 			defer os.Chdir(cwd)
 		}
 
-		buildFiles := targetExpressionToBuildFiles(tc.rootDir, tc.target, true)
+		buildFiles, err := targetExpressionToBuildFiles(tc.rootDir, tc.target, true, io.Discard)
+		if err != nil {
+			t.Fatalf("TargetExpressionToBuildFiles(%q, %q) returned error: %v", tc.rootDir, tc.target, err)
+		}
 		expectedBuildFilesMap := make(map[string]bool)
 		buildFilesMap := make(map[string]bool)
 		for _, buildFile := range buildFiles {
@@ -372,7 +376,10 @@ func TestTargetExpressionToBuildFilesWithoutBazelignore(t *testing.T) {
 	tmp := setupTestTmpWorkspace(t, "BUILD")
 	defer os.RemoveAll(tmp)
 
-	buildFiles := targetExpressionToBuildFiles(tmp, "//a/...", false)
+	buildFiles, err := targetExpressionToBuildFiles(tmp, "//a/...", false, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
 	sort.Strings(buildFiles)
 	want := []string{
 		filepath.Join(tmp, "a", "BUILD"),
@@ -383,6 +390,69 @@ func TestTargetExpressionToBuildFilesWithoutBazelignore(t *testing.T) {
 	}
 	if !reflect.DeepEqual(buildFiles, want) {
 		t.Errorf("TargetExpressionToBuildFiles(%q, %q) = %q want %q", tmp, "//a/...", buildFiles, want)
+	}
+}
+
+func TestTargetExpressionToBuildFilesRelativePaths(t *testing.T) {
+	tmp := setupTestTmpWorkspace(t, "BUILD")
+	defer os.RemoveAll(tmp)
+	t.Chdir(tmp)
+
+	want := []string{
+		filepath.Join("a", "BUILD"),
+		filepath.Join("a", "b", "BUILD"),
+		filepath.Join("a", "c", "BUILD"),
+	}
+	for _, tc := range []struct{ rootDir, target string }{
+		{".", "//a/..."},
+		{tmp, "a/...:*"},
+	} {
+		buildFiles, err := targetExpressionToBuildFiles(tc.rootDir, tc.target, true, io.Discard)
+		if err != nil {
+			t.Fatalf("TargetExpressionToBuildFiles(%q, %q) returned error: %v", tc.rootDir, tc.target, err)
+		}
+		sort.Strings(buildFiles)
+		if !reflect.DeepEqual(buildFiles, want) {
+			t.Errorf("TargetExpressionToBuildFiles(%q, %q) = %q want %q", tc.rootDir, tc.target, buildFiles, want)
+		}
+	}
+}
+
+func TestTargetExpressionToBuildFilesIgnoreWarnings(t *testing.T) {
+	tmp := setupTestTmpWorkspace(t, "BUILD")
+	defer os.RemoveAll(tmp)
+	repo := []byte(`ignore_directories(["**/node_modules", NOT_A_STRING])`)
+	if err := os.WriteFile(filepath.Join(tmp, "REPO.bazel"), repo, 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	var warnings strings.Builder
+	if _, err := targetExpressionToBuildFiles(tmp, "//...", true, &warnings); err != nil {
+		t.Fatal(err)
+	}
+	want := "warning: " + filepath.Join(tmp, "REPO.bazel") + ":1:40: skipping ignore_directories() entry that is not a string literal\n"
+	if got := warnings.String(); got != want {
+		t.Errorf("warnings = %q, want %q", got, want)
+	}
+}
+
+func TestBuildozerReportsIgnoreErrors(t *testing.T) {
+	tmp := setupTestTmpWorkspace(t, "BUILD")
+	defer os.RemoveAll(tmp)
+	if err := os.WriteFile(filepath.Join(tmp, "REPO.bazel"), []byte(`ignore_directories(["foo"`), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout, stderr strings.Builder
+	opts := NewOpts()
+	opts.RootDir = tmp
+	opts.OutWriter = &stdout
+	opts.ErrWriter = &stderr
+	if got := Buildozer(opts, []string{"print name", "//...:*"}); got != 1 {
+		t.Errorf("Buildozer() = %d, want 1", got)
+	}
+	if got := stderr.String(); !strings.Contains(got, "cannot load ignored directories") || !strings.Contains(got, "REPO.bazel") {
+		t.Errorf("Buildozer() stderr = %q, want an error about REPO.bazel", got)
 	}
 }
 

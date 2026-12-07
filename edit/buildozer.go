@@ -1426,40 +1426,61 @@ var EditFile = func(fi os.FileInfo, name string) error {
 }
 
 // Given a target, whose package may contain a trailing "/...", returns all
-// existing BUILD file paths which match the package.
-func targetExpressionToBuildFiles(rootDir string, target string, respectBazelignore bool) []string {
+// existing BUILD file paths which match the package. Warnings about the ignore
+// rules are written to warnings.
+func targetExpressionToBuildFiles(rootDir string, target string, respectBazelignore bool, warnings io.Writer) ([]string, error) {
 	file, _, _, _ := InterpretLabelForWorkspaceLocation(rootDir, target)
 	if rootDir == "" {
 		var err error
 		if file, err = filepath.Abs(file); err != nil {
-			fmt.Printf("Cannot make path absolute: %s\n", err.Error())
-			os.Exit(1)
+			return nil, fmt.Errorf("cannot make path absolute: %w", err)
 		}
 	}
 
 	suffix := filepath.Join("", "...", "BUILD") // /.../BUILD
 	if !strings.HasSuffix(file, suffix) {
-		return []string{file}
+		return []string{file}, nil
+	}
+	searchDir := strings.TrimSuffix(file, suffix)
+	if !respectBazelignore {
+		return findBuildFiles(searchDir, nil), nil
 	}
 
 	// Ignored paths are relative to the workspace root, not to the directory
-	// being searched.
-	workspaceRoot, _ := wspace.FindWorkspaceRoot(rootDir)
-	var ignoreRules *wspace.IgnoreRules
-	if respectBazelignore && workspaceRoot != "" {
-		var err error
-		if ignoreRules, err = wspace.LoadIgnoreRules(workspaceRoot); err != nil {
-			fmt.Printf("Cannot load ignored directories: %s\n", err.Error())
-			os.Exit(1)
-		}
+	// being searched. Both the root directory and the search directory may be
+	// relative, so make them absolute before comparing them.
+	absRootDir, err := filepath.Abs(rootDir)
+	if err != nil {
+		return nil, fmt.Errorf("cannot make path absolute: %w", err)
 	}
-	return findBuildFiles(strings.TrimSuffix(file, suffix), workspaceRoot, ignoreRules)
+	absSearchDir, err := filepath.Abs(searchDir)
+	if err != nil {
+		return nil, fmt.Errorf("cannot make path absolute: %w", err)
+	}
+	workspaceRoot, _ := wspace.FindWorkspaceRoot(absRootDir)
+	if workspaceRoot == "" {
+		return findBuildFiles(searchDir, nil), nil
+	}
+	ignoreRules, err := wspace.LoadIgnoreRules(workspaceRoot)
+	if err != nil {
+		return nil, fmt.Errorf("cannot load ignored directories: %w", err)
+	}
+	for _, w := range ignoreRules.Warnings() {
+		fmt.Fprintf(warnings, "warning: %s\n", w)
+	}
+	return findBuildFiles(searchDir, func(path string) bool {
+		rel, err := filepath.Rel(searchDir, path)
+		if err != nil {
+			return false
+		}
+		return ignoreRules.IsIgnoredPath(workspaceRoot, filepath.Join(absSearchDir, rel))
+	}), nil
 }
 
 // Given a root directory, returns all "BUILD" files in that subtree recursively.
-// Paths matched by ignoreRules (which may be nil) relative to workspaceRoot are
-// skipped along with their subdirectories.
-func findBuildFiles(rootDir string, workspaceRoot string, ignoreRules *wspace.IgnoreRules) []string {
+// Paths for which isIgnored (which may be nil) returns true are skipped along
+// with their subdirectories.
+func findBuildFiles(rootDir string, isIgnored func(path string) bool) []string {
 	var buildFiles []string
 	searchDirs := []string{rootDir}
 
@@ -1476,7 +1497,7 @@ func findBuildFiles(rootDir string, workspaceRoot string, ignoreRules *wspace.Ig
 		for _, dirFile := range dirFiles {
 			fullPath := filepath.Join(dir, dirFile.Name())
 
-			if ignoreRules.IsIgnoredPath(workspaceRoot, fullPath) {
+			if isIgnored != nil && isIgnored(fullPath) {
 				continue
 			}
 
@@ -1514,7 +1535,10 @@ func appendCommands(opts *Options, commandMap map[string][]commandsForTarget, ar
 		if label := labels.Parse(target); label.Package == stdinPackageName {
 			buildFiles = []string{stdinPackageName}
 		} else {
-			buildFiles = targetExpressionToBuildFiles(opts.RootDir, target, opts.RespectBazelignore)
+			buildFiles, err = targetExpressionToBuildFiles(opts.RootDir, target, opts.RespectBazelignore, opts.ErrWriter)
+			if err != nil {
+				return err
+			}
 		}
 
 		for _, file := range buildFiles {
