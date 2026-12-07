@@ -17,6 +17,10 @@ limitations under the License.
 package utils
 
 import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"sort"
 	"testing"
 )
 
@@ -163,5 +167,139 @@ func TestIsStarlarkFile(t *testing.T) {
 		if isStarlarkFile(tc.filename) != tc.ok {
 			t.Errorf("Wrong result for %q, want %t", tc.filename, tc.ok)
 		}
+	}
+}
+
+func TestExpandDirectoriesRespectsBazelignore(t *testing.T) {
+	tmp := t.TempDir()
+	for name, content := range map[string]string{
+		"MODULE.bazel":                    "",
+		".bazelignore":                    "ignored\na/ignored\n",
+		"REPO.bazel":                      `ignore_directories(["**/node_modules"])`,
+		"BUILD":                           "",
+		"a/BUILD":                         "",
+		"a/defs.bzl":                      "",
+		"a/ignored/BUILD":                 "",
+		"a/b/node_modules/BUILD":          "",
+		"a/b/node_modules_extra/BUILD":    "",
+		"ignored/BUILD":                   "",
+		"ignored/sub/BUILD":               "",
+		"node_modules/pkg/defs.bzl":       "",
+		"not_ignored/ignored/BUILD.bazel": "",
+	} {
+		path := filepath.Join(tmp, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	tests := []struct {
+		name               string
+		args               []string
+		respectBazelignore bool
+		want               []string
+	}{
+		{
+			name:               "respect bazelignore",
+			args:               []string{tmp},
+			respectBazelignore: true,
+			want: []string{
+				"BUILD",
+				"MODULE.bazel",
+				"REPO.bazel",
+				"a/BUILD",
+				"a/b/node_modules_extra/BUILD",
+				"a/defs.bzl",
+				"not_ignored/ignored/BUILD.bazel",
+			},
+		},
+		{
+			name:               "ignore bazelignore",
+			args:               []string{tmp},
+			respectBazelignore: false,
+			want: []string{
+				"BUILD",
+				"MODULE.bazel",
+				"REPO.bazel",
+				"a/BUILD",
+				"a/b/node_modules/BUILD",
+				"a/b/node_modules_extra/BUILD",
+				"a/defs.bzl",
+				"a/ignored/BUILD",
+				"ignored/BUILD",
+				"ignored/sub/BUILD",
+				"node_modules/pkg/defs.bzl",
+				"not_ignored/ignored/BUILD.bazel",
+			},
+		},
+		{
+			name:               "subdirectory argument",
+			args:               []string{filepath.Join(tmp, "a")},
+			respectBazelignore: true,
+			want: []string{
+				"a/BUILD",
+				"a/b/node_modules_extra/BUILD",
+				"a/defs.bzl",
+			},
+		},
+		{
+			name:               "explicitly passed ignored directory",
+			args:               []string{filepath.Join(tmp, "ignored")},
+			respectBazelignore: true,
+			want: []string{
+				"ignored/BUILD",
+				"ignored/sub/BUILD",
+			},
+		},
+		{
+			name:               "explicitly passed ignored file",
+			args:               []string{filepath.Join(tmp, "ignored", "BUILD")},
+			respectBazelignore: true,
+			want: []string{
+				"ignored/BUILD",
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			files, err := ExpandDirectories(&tt.args, tt.respectBazelignore)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := []string{}
+			for _, f := range files {
+				rel, err := filepath.Rel(tmp, f)
+				if err != nil {
+					t.Fatal(err)
+				}
+				got = append(got, filepath.ToSlash(rel))
+			}
+			sort.Strings(got)
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("ExpandDirectories(%q, %v) = %q, want %q", tt.args, tt.respectBazelignore, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestExpandDirectoriesBazelignoreError(t *testing.T) {
+	tmp := t.TempDir()
+	if err := os.WriteFile(filepath.Join(tmp, "MODULE.bazel"), nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tmp, "REPO.bazel"), []byte(`ignore_directories(["foo"`), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	args := []string{tmp}
+	if _, err := ExpandDirectories(&args, true); err == nil {
+		t.Errorf("ExpandDirectories(%q, true) succeeded, want error for malformed REPO.bazel", args)
+	}
+	if _, err := ExpandDirectories(&args, false); err != nil {
+		t.Errorf("ExpandDirectories(%q, false) returned error: %v", args, err)
 	}
 }

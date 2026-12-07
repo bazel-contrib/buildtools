@@ -61,7 +61,7 @@ var (
 
 	shortenLabelsFlag    = flag.Bool("shorten_labels", true, "convert added labels to short form, e.g. //foo:bar => :bar")
 	deleteWithComments   = flag.Bool("delete_with_comments", true, "If a list attribute should be deleted even if there is a comment attached to it")
-	respectBazelignore   = flag.Bool("respect_bazelignore", true, "use .bazelignore file for ignoring paths")
+	respectBazelignore   = flag.Bool("respect_bazelignore", true, "ignore paths listed in .bazelignore and in ignore_directories() in REPO.bazel")
 	disableSymlinkSafety = flag.Bool("disable_symlink_safety", false, "per default Buildozer will not write to symlinks pointing outside of the Bazel workspace. Setting this to true will disable this behavior")
 )
 

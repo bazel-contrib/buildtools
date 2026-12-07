@@ -98,6 +98,7 @@ OPTIONS include the following options:
     `buildozer -types go_library,go_binary 'print rule' '//buildtools/buildozer:*'`
   * `-eol-comments=false`: When adding new comments, put them on a separate line.
   * `-disable_symlink_safety`: By default Buildozer will not write to symlinks pointing outside of the Bazel workspace. Setting this to true will disable this behavior.
+  * `-respect_bazelignore=false`: By default, `...` patterns skip directories listed in `.bazelignore` or matched by `ignore_directories()` in `REPO.bazel`. Setting this to false will include them.
 
 See `buildozer -help` for the full list.
 

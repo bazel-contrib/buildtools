@@ -1,0 +1,198 @@
+/*
+Copyright 2026 Google LLC
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    https://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package wspace
+
+import (
+	"bufio"
+	"bytes"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+
+	"github.com/bazel-contrib/buildtools/v10/build"
+)
+
+// IgnoreRules describes the directories of a repository that Bazel ignores, as
+// configured by the .bazelignore file and the ignore_directories() function in
+// the REPO.bazel file.
+type IgnoreRules struct {
+	// prefixes are repository-relative paths from .bazelignore.
+	prefixes []string
+	// globs are repository-relative glob patterns from REPO.bazel.
+	globs []string
+}
+
+// LoadIgnoreRules reads the ignore rules for the repository rooted at root.
+// Missing files contribute no rules, but files that exist and cannot be read
+// or parsed are reported as errors, since Bazel would fail on them as well.
+// Errors from both files are reported together.
+func LoadIgnoreRules(root string) (*IgnoreRules, error) {
+	prefixes, bazelignoreErr := readBazelignore(filepath.Join(root, ".bazelignore"))
+	globs, repoErr := readIgnoreDirectories(filepath.Join(root, "REPO.bazel"))
+	if err := errors.Join(bazelignoreErr, repoErr); err != nil {
+		return nil, err
+	}
+	return &IgnoreRules{prefixes: prefixes, globs: globs}, nil
+}
+
+// readBazelignore returns the list of ignored prefixes from a .bazelignore file.
+// It returns an empty list if the file does not exist.
+func readBazelignore(filename string) ([]string, error) {
+	ignoredPaths := []string{}
+
+	data, err := os.ReadFile(filename)
+	if errors.Is(err, fs.ErrNotExist) {
+		return ignoredPaths, nil
+	} else if err != nil {
+		return nil, err
+	}
+
+	scanner := bufio.NewScanner(bytes.NewReader(data))
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+
+		// Skip empty lines, comments, and absolute paths
+		// Bazel will error out if there are any absolute paths in the .bazelignore file.
+		if line == "" || strings.HasPrefix(line, "#") || path.IsAbs(line) {
+			continue
+		}
+
+		ignoredPaths = append(ignoredPaths, path.Clean(line))
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, fmt.Errorf("reading %s: %w", filename, err)
+	}
+
+	return ignoredPaths, nil
+}
+
+// readIgnoreDirectories returns the string literals passed to the
+// ignore_directories() function in a REPO.bazel file. It returns an empty list
+// if the file does not exist.
+func readIgnoreDirectories(filename string) ([]string, error) {
+	globs := []string{}
+
+	data, err := os.ReadFile(filename)
+	if errors.Is(err, fs.ErrNotExist) {
+		return globs, nil
+	} else if err != nil {
+		return nil, err
+	}
+	f, err := build.ParseRepo(filename, data)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, stmt := range f.Stmt {
+		call, ok := stmt.(*build.CallExpr)
+		if !ok {
+			continue
+		}
+		if ident, ok := call.X.(*build.Ident); !ok || ident.Name != "ignore_directories" {
+			continue
+		}
+		for _, arg := range call.List {
+			if assign, ok := arg.(*build.AssignExpr); ok {
+				if ident, ok := assign.LHS.(*build.Ident); !ok || ident.Name != "dirs" {
+					continue
+				}
+				arg = assign.RHS
+			}
+			list, ok := arg.(*build.ListExpr)
+			if !ok {
+				continue
+			}
+			for _, elem := range list.List {
+				if str, ok := elem.(*build.StringExpr); ok {
+					globs = append(globs, str.Value)
+				}
+			}
+		}
+	}
+	return globs, nil
+}
+
+// IsIgnored returns true if the slash-separated, repository-relative path rel
+// is ignored, either directly or because one of its parent directories is.
+func (r *IgnoreRules) IsIgnored(rel string) bool {
+	if r == nil || rel == "" || rel == "." {
+		return false
+	}
+
+	for _, prefix := range r.prefixes {
+		// Check if the path exactly matches the prefix or if it's a subdirectory of the prefix.
+		if rel == prefix || strings.HasPrefix(rel, prefix+"/") {
+			return true
+		}
+	}
+
+	if len(r.globs) == 0 {
+		return false
+	}
+	segments := strings.Split(rel, "/")
+	for _, glob := range r.globs {
+		patterns := strings.Split(glob, "/")
+		// A directory is ignored if it or any of its parents matches.
+		for i := 1; i <= len(segments); i++ {
+			if matchSegments(patterns, segments[:i]) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// IsIgnoredPath returns true if the path p, located inside the repository
+// rooted at root, is ignored.
+func (r *IgnoreRules) IsIgnoredPath(root, p string) bool {
+	if r == nil {
+		return false
+	}
+	rel, err := filepath.Rel(root, p)
+	if err != nil {
+		return false
+	}
+	return r.IsIgnored(filepath.ToSlash(rel))
+}
+
+// matchSegments matches path segments against glob pattern segments, following
+// the semantics of Bazel's glob(): "**" matches zero or more segments, and other
+// pattern segments may contain "*" and "?" wildcards.
+func matchSegments(patterns, segments []string) bool {
+	for len(patterns) > 0 {
+		if patterns[0] == "**" {
+			for i := 0; i <= len(segments); i++ {
+				if matchSegments(patterns[1:], segments[i:]) {
+					return true
+				}
+			}
+			return false
+		}
+		if len(segments) == 0 {
+			return false
+		}
+		if ok, err := path.Match(patterns[0], segments[0]); err != nil || !ok {
+			return false
+		}
+		patterns, segments = patterns[1:], segments[1:]
+	}
+	return len(segments) == 0
+}

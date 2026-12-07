@@ -25,6 +25,7 @@ import (
 
 	"github.com/bazel-contrib/buildtools/v10/build"
 	"github.com/bazel-contrib/buildtools/v10/warn"
+	"github.com/bazel-contrib/buildtools/v10/wspace"
 )
 
 func isStarlarkFile(name string) bool {
@@ -48,8 +49,12 @@ func skip(info os.FileInfo) bool {
 
 // ExpandDirectories takes a list of file/directory names and returns a list with file names
 // by traversing each directory recursively and searching for relevant Starlark files.
-func ExpandDirectories(args *[]string) ([]string, error) {
+// If respectBazelignore is true, subdirectories ignored by Bazel (via .bazelignore or
+// ignore_directories() in REPO.bazel) are skipped, unless the directory passed explicitly
+// is itself ignored.
+func ExpandDirectories(args *[]string, respectBazelignore bool) ([]string, error) {
 	files := []string{}
+	ignoreRulesByRoot := make(map[string]*wspace.IgnoreRules)
 	for _, arg := range *args {
 		info, err := os.Stat(arg)
 		if err != nil {
@@ -59,12 +64,32 @@ func ExpandDirectories(args *[]string) ([]string, error) {
 			files = append(files, arg)
 			continue
 		}
+
+		var root string
+		var ignoreRules *wspace.IgnoreRules
+		if respectBazelignore {
+			root, ignoreRules, err = findIgnoreRules(arg, ignoreRulesByRoot)
+			if err != nil {
+				return []string{}, err
+			}
+		}
+		if abs, err := filepath.Abs(arg); err == nil && ignoreRules.IsIgnoredPath(root, abs) {
+			// The directory was requested explicitly, so don't skip anything inside it.
+			ignoreRules = nil
+		}
+
 		err = filepath.Walk(arg, func(path string, info os.FileInfo, err error) error {
 			if err != nil {
 				return err
 			}
 			if skip(info) {
 				return filepath.SkipDir
+			}
+			if info.IsDir() && ignoreRules != nil && path != arg {
+				abs, err := filepath.Abs(path)
+				if err == nil && ignoreRules.IsIgnoredPath(root, abs) {
+					return filepath.SkipDir
+				}
 			}
 			if !info.IsDir() && isStarlarkFile(info.Name()) {
 				// Don't traverse into directory symlinks such as bazel-foo.bzl
@@ -84,6 +109,28 @@ func ExpandDirectories(args *[]string) ([]string, error) {
 		}
 	}
 	return files, nil
+}
+
+// findIgnoreRules returns the absolute workspace root containing dir and its
+// ignore rules, caching the rules per workspace root. It returns nil rules if
+// dir is not inside a workspace.
+func findIgnoreRules(dir string, cache map[string]*wspace.IgnoreRules) (string, *wspace.IgnoreRules, error) {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return "", nil, err
+	}
+	root, _ := wspace.FindWorkspaceRoot(abs)
+	if root == "" {
+		return "", nil, nil
+	}
+	rules, ok := cache[root]
+	if !ok {
+		if rules, err = wspace.LoadIgnoreRules(root); err != nil {
+			return "", nil, err
+		}
+		cache[root] = rules
+	}
+	return root, rules, nil
 }
 
 // GetParser returns a parser for a given file type

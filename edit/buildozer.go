@@ -60,7 +60,7 @@ type Options struct {
 	IsPrintingJSON       bool      // output serialized devtools.buildozer.Output json instead of human-readable strings
 	OutWriter            io.Writer // where to write normal output (`os.Stdout` will be used if not specified)
 	ErrWriter            io.Writer // where to write error output (`os.Stderr` will be used if not specified)
-	RespectBazelignore   bool      // whether to use .bazelignore file for ignoring paths
+	RespectBazelignore   bool      // whether to ignore paths from .bazelignore and REPO.bazel ignore_directories
 	DisableSymlinkSafety bool      // whether to disable symlink safety checks
 }
 
@@ -1442,17 +1442,24 @@ func targetExpressionToBuildFiles(rootDir string, target string, respectBazelign
 		return []string{file}
 	}
 
-	var ignoredPrefixes []string
-	if respectBazelignore {
-		ignoredPrefixes = getIgnoredPrefixes(rootDir)
+	// Ignored paths are relative to the workspace root, not to the directory
+	// being searched.
+	workspaceRoot, _ := wspace.FindWorkspaceRoot(rootDir)
+	var ignoreRules *wspace.IgnoreRules
+	if respectBazelignore && workspaceRoot != "" {
+		var err error
+		if ignoreRules, err = wspace.LoadIgnoreRules(workspaceRoot); err != nil {
+			fmt.Printf("Cannot load ignored directories: %s\n", err.Error())
+			os.Exit(1)
+		}
 	}
-	return findBuildFiles(strings.TrimSuffix(file, suffix), ignoredPrefixes)
+	return findBuildFiles(strings.TrimSuffix(file, suffix), workspaceRoot, ignoreRules)
 }
 
 // Given a root directory, returns all "BUILD" files in that subtree recursively.
-// ignoredPrefixes are path prefixes to ignore (if a path matches any of these prefixes,
-// it will be skipped along with its subdirectories).
-func findBuildFiles(rootDir string, ignoredPrefixes []string) []string {
+// Paths matched by ignoreRules (which may be nil) relative to workspaceRoot are
+// skipped along with their subdirectories.
+func findBuildFiles(rootDir string, workspaceRoot string, ignoreRules *wspace.IgnoreRules) []string {
 	var buildFiles []string
 	searchDirs := []string{rootDir}
 
@@ -1469,7 +1476,7 @@ func findBuildFiles(rootDir string, ignoredPrefixes []string) []string {
 		for _, dirFile := range dirFiles {
 			fullPath := filepath.Join(dir, dirFile.Name())
 
-			if shouldIgnorePath(fullPath, rootDir, ignoredPrefixes) {
+			if ignoreRules.IsIgnoredPath(workspaceRoot, fullPath) {
 				continue
 			}
 
@@ -1486,58 +1493,6 @@ func findBuildFiles(rootDir string, ignoredPrefixes []string) []string {
 	}
 
 	return buildFiles
-}
-
-// getIgnoredPrefixes returns a list of ignored prefixes from the .bazelignore file in the root directory.
-// It returns an empty list if the file does not exist.
-func getIgnoredPrefixes(rootDir string) []string {
-	bazelignorePath := filepath.Join(rootDir, ".bazelignore")
-	ignoredPaths := []string{}
-
-	data, err := os.ReadFile(bazelignorePath)
-	if err != nil {
-		return ignoredPaths
-	}
-
-	scanner := bufio.NewScanner(bytes.NewReader(data))
-	lineNum := 0
-
-	for scanner.Scan() {
-		lineNum++
-		line := strings.TrimSpace(scanner.Text())
-
-		// Skip empty lines, comments, and absolute paths
-		// Bazel will error out if there are any absolute paths in the .bazelignore file.
-		if line == "" || strings.HasPrefix(line, "#") || path.IsAbs(line) {
-			continue
-		}
-
-		ignoredPaths = append(ignoredPaths, path.Clean(line))
-	}
-
-	return ignoredPaths
-}
-
-// shouldIgnorePath returns true if the path should be ignored based on the list of ignored prefixes.
-func shouldIgnorePath(path string, rootDir string, ignoredPrefixes []string) bool {
-	if len(ignoredPrefixes) == 0 {
-		return false
-	}
-
-	rel, err := filepath.Rel(rootDir, path)
-	if err != nil {
-		return false
-	}
-	// Normalize path separators to forward slashes
-	rel = filepath.ToSlash(rel)
-
-	for _, prefix := range ignoredPrefixes {
-		// Check if the path exactly matches the prefix or if it's a subdirectory of the prefix.
-		if rel == prefix || strings.HasPrefix(rel, prefix+"/") {
-			return true
-		}
-	}
-	return false
 }
 
 // appendCommands adds the given commands to be applied to each of the given targets

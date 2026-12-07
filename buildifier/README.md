@@ -32,6 +32,12 @@ in a directory recursively:
 buildifier -r path/to/dir
 ```
 
+Like Bazel, buildifier skips directories listed in the workspace's
+`.bazelignore` file or matched by `ignore_directories()` in its `REPO.bazel`
+file when searching recursively. Pass `-respect_bazelignore=false` to search
+them as well. A directory passed explicitly on the command line is always
+searched, even if it is ignored.
+
 Buildifier supports the following file types: `BUILD`, `WORKSPACE`, `.bzl`, and
 default, the latter is reserved for Starlark files buildifier doesn't know about
 (e.g. configuration files for third-party projects that use Starlark). The
