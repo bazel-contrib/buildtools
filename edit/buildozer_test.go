@@ -418,6 +418,43 @@ func TestTargetExpressionToBuildFilesRelativePaths(t *testing.T) {
 	}
 }
 
+func TestTargetExpressionToBuildFilesIgnoresOnlyDirectories(t *testing.T) {
+	tmp := setupTestTmpWorkspace(t, "BUILD")
+	defer os.RemoveAll(tmp)
+	// "vendor/*" ignores the directories inside vendor, but not vendor/BUILD.
+	if err := os.WriteFile(filepath.Join(tmp, "REPO.bazel"), []byte(`ignore_directories(["vendor/*"])`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{"vendor", filepath.Join("vendor", "pkg")} {
+		if err := os.MkdirAll(filepath.Join(tmp, dir), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(tmp, dir, "BUILD"), nil, 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, tc := range []struct {
+		target string
+		want   []string
+	}{
+		{"//vendor/...", []string{filepath.Join(tmp, "vendor", "BUILD")}},
+		// Starting the search inside an ignored directory finds nothing.
+		{"//vendor/pkg/...", nil},
+		{"//ignored/...", nil},
+		// A package named explicitly is used even if it is ignored.
+		{"//vendor/pkg:foo", []string{filepath.Join(tmp, "vendor", "pkg", "BUILD")}},
+	} {
+		buildFiles, err := targetExpressionToBuildFiles(tmp, tc.target, true, io.Discard)
+		if err != nil {
+			t.Fatalf("TargetExpressionToBuildFiles(%q, %q) returned error: %v", tmp, tc.target, err)
+		}
+		if !reflect.DeepEqual(buildFiles, tc.want) {
+			t.Errorf("TargetExpressionToBuildFiles(%q, %q) = %q want %q", tmp, tc.target, buildFiles, tc.want)
+		}
+	}
+}
+
 func TestTargetExpressionToBuildFilesIgnoreWarnings(t *testing.T) {
 	tmp := setupTestTmpWorkspace(t, "BUILD")
 	defer os.RemoveAll(tmp)

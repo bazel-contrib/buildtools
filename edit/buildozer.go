@@ -1478,10 +1478,14 @@ func targetExpressionToBuildFiles(rootDir string, target string, respectBazelign
 }
 
 // Given a root directory, returns all "BUILD" files in that subtree recursively.
-// Paths for which isIgnored (which may be nil) returns true are skipped along
-// with their subdirectories.
+// Directories for which isIgnored (which may be nil) returns true are skipped
+// along with their contents, including the root directory itself. Like Bazel,
+// ignore rules apply only to directories, so files are never skipped directly.
 func findBuildFiles(rootDir string, isIgnored func(path string) bool) []string {
 	var buildFiles []string
+	if isIgnored != nil && isIgnored(rootDir) {
+		return buildFiles
+	}
 	searchDirs := []string{rootDir}
 
 	for len(searchDirs) != 0 {
@@ -1497,12 +1501,10 @@ func findBuildFiles(rootDir string, isIgnored func(path string) bool) []string {
 		for _, dirFile := range dirFiles {
 			fullPath := filepath.Join(dir, dirFile.Name())
 
-			if isIgnored != nil && isIgnored(fullPath) {
-				continue
-			}
-
 			if dirFile.IsDir() {
-				searchDirs = append(searchDirs, fullPath)
+				if isIgnored == nil || !isIgnored(fullPath) {
+					searchDirs = append(searchDirs, fullPath)
+				}
 			} else {
 				for _, buildFileName := range BuildFileNames {
 					if dirFile.Name() == buildFileName {
