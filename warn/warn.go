@@ -22,6 +22,7 @@ import (
 	"log"
 	"os"
 	"sort"
+	"unicode/utf8"
 
 	"github.com/bazel-contrib/buildtools/v10/build"
 	"github.com/bazel-contrib/buildtools/v10/edit"
@@ -292,7 +293,7 @@ func runWarningsFunction(category string, f *build.File, fct func(f *build.File,
 					// Apply the fix, calculate the diff and roll back the fix
 					newContents := formatWithFix(f, &w.Replacement)
 
-					start, end, replacement := calculateDifference(formatted, &newContents)
+					start, end, replacement := calculateDifference(string(*formatted), newContents)
 					finding.Replacement = &Replacement{
 						Description: w.Message,
 						Start:       start,
@@ -388,7 +389,7 @@ func FileWarnings(f *build.File, enabledWarnings []string, formatted *[]byte, mo
 }
 
 // formatWithFix applies a fix, formats a file, and rolls back the fix
-func formatWithFix(f *build.File, replacements *[]LinterReplacement) []byte {
+func formatWithFix(f *build.File, replacements *[]LinterReplacement) string {
 	for i := range *replacements {
 		r := (*replacements)[i]
 		old := *r.Old
@@ -396,24 +397,30 @@ func formatWithFix(f *build.File, replacements *[]LinterReplacement) []byte {
 		defer func() { *r.Old = old }()
 	}
 
-	return build.Format(f)
+	return string(build.Format(f))
 }
 
 // calculateDifference compares two file contents and returns a replacement in the form of
 // a 3-tuple (byte from, byte to (non inclusive), a string to replace with).
-func calculateDifference(old, new *[]byte) (start, end int, replacement string) {
-	commonPrefix := 0 // length of the common prefix
-	for i, b := range *old {
-		if i >= len(*new) || b != (*new)[i] {
+func calculateDifference(old, new string) (start, end int, replacement string) {
+	if old == "" || new == "" || !utf8.ValidString(old) || !utf8.ValidString(new) {
+		// Don’t try to be smart if the strings aren’t well-formed.
+		return 0, len(old), new
+	}
+	oldRunes := []rune(old)
+	newRunes := []rune(new)
+	commonPrefix := 0 // length of the common prefix in code points
+	for i, r := range oldRunes {
+		if i >= len(newRunes) || r != newRunes[i] {
 			break
 		}
 		commonPrefix++
 	}
 
-	commonSuffix := 0 // length of the common suffix
-	for i := range *old {
-		b := (*old)[len(*old)-1-i]
-		if i >= len(*new) || b != (*new)[len(*new)-1-i] {
+	commonSuffix := 0 // length of the common suffix in code points
+	for i := range oldRunes {
+		r := oldRunes[len(oldRunes)-1-i]
+		if i >= len(newRunes) || r != newRunes[len(newRunes)-1-i] {
 			break
 		}
 		commonSuffix++
@@ -425,13 +432,21 @@ func calculateDifference(old, new *[]byte) (start, end int, replacement string) 
 	// In this case the common prefix is "ab" and the common suffix is "bc".
 	// If they overlap, just shorten the suffix so that they don't.
 	// The new suffix will be just "c".
-	if commonPrefix+commonSuffix > len(*old) {
-		commonSuffix = len(*old) - commonPrefix
+	if commonPrefix+commonSuffix > len(oldRunes) {
+		commonSuffix = len(oldRunes) - commonPrefix
 	}
-	if commonPrefix+commonSuffix > len(*new) {
-		commonSuffix = len(*new) - commonPrefix
+	if commonPrefix+commonSuffix > len(newRunes) {
+		commonSuffix = len(newRunes) - commonPrefix
 	}
-	return commonPrefix, len(*old) - commonSuffix, string((*new)[commonPrefix:(len(*new) - commonSuffix)])
+	return byteLen(oldRunes[:commonPrefix]), len(old) - byteLen(oldRunes[len(oldRunes)-commonSuffix:]), string(newRunes[commonPrefix:(len(newRunes) - commonSuffix)])
+}
+
+func byteLen(runes []rune) int {
+	n := 0
+	for _, r := range runes {
+		n += utf8.RuneLen(r)
+	}
+	return n
 }
 
 // FixWarnings fixes all warnings that can be fixed automatically.
