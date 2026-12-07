@@ -1,0 +1,15 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "expand",
+    srcs = ["expand.go"],
+    importpath = "github.com/bazel-contrib/buildtools/v10/buildifier/internal/expand",
+    visibility = ["//buildifier:__subpackages__"],
+    deps = ["//wspace"],
+)
+
+go_test(
+    name = "expand_test",
+    srcs = ["expand_test.go"],
+    embed = [":expand"],
+)
