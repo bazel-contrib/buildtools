@@ -77,18 +77,25 @@ type FileDiagnostics struct {
 }
 
 type warning struct {
-	Start       position `json:"start"`
-	End         position `json:"end"`
-	Category    string   `json:"category"`
-	Actionable  bool     `json:"actionable"`
-	AutoFixable bool     `json:"autoFixable"`
-	Message     string   `json:"message"`
-	URL         string   `json:"url"`
+	Start       position     `json:"start"`
+	End         position     `json:"end"`
+	Category    string       `json:"category"`
+	Actionable  bool         `json:"actionable"`
+	AutoFixable bool         `json:"autoFixable"`
+	Message     string       `json:"message"`
+	URL         string       `json:"url"`
+	Replacement *replacement `json:"replacement,omitempty"`
 }
 
 type position struct {
 	Line   int `json:"line"`
 	Column int `json:"column"`
+}
+
+type replacement struct {
+	StartByte int    `json:"startByte"`
+	EndByte   int    `json:"endByte"`
+	NewText   string `json:"newText"`
 }
 
 // NewDiagnostics returns a new Diagnostics object
@@ -116,6 +123,14 @@ func NewFileDiagnostics(filename string, warnings []*warn.Finding) *FileDiagnost
 	}
 
 	for _, w := range warnings {
+		var repl *replacement
+		if r := w.Replacement; r != nil {
+			repl = &replacement{
+				StartByte: r.Start,
+				EndByte:   r.End,
+				NewText:   r.Content,
+			}
+		}
 		fileDiagnostics.Warnings = append(fileDiagnostics.Warnings, &warning{
 			Start:       makePosition(w.Start),
 			End:         makePosition(w.End),
@@ -124,6 +139,7 @@ func NewFileDiagnostics(filename string, warnings []*warn.Finding) *FileDiagnost
 			AutoFixable: w.AutoFixable,
 			Message:     w.Message,
 			URL:         w.URL,
+			Replacement: repl,
 		})
 	}
 

@@ -308,7 +308,13 @@ func (b *buildifier) processFile(filename string, data []byte, displayFileNames 
 		f.WorkspaceRoot, f.Pkg, f.Label = wspace.SplitFilePath(absoluteFilename)
 	}
 
-	warnings := utils.Lint(f, b.config.Lint, &b.config.LintWarnings, b.config.Verbose)
+	lintMode := b.config.Lint
+	if lintMode == "warn" && b.config.Mode == "check" && b.config.Format == "json" {
+		// Add suggestions to JSON output.
+		lintMode = "suggest"
+	}
+
+	warnings := utils.Lint(f, lintMode, &b.config.LintWarnings, b.config.Verbose)
 	if len(warnings) > 0 {
 		exitCode = 4
 	}
@@ -321,6 +327,11 @@ func (b *buildifier) processFile(filename string, data []byte, displayFileNames 
 		// check mode: print names of files that need formatting.
 		if !bytes.Equal(data, ndata) {
 			fileDiagnostics.Formatted = false
+			// Erase replacements, because their positions refer to
+			// the formatted version of the file.
+			for _, w := range fileDiagnostics.Warnings {
+				w.Replacement = nil
+			}
 			return fileDiagnostics, 4
 		}
 

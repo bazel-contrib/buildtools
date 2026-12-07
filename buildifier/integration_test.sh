@@ -569,7 +569,12 @@ cat > golden/json_report_golden <<EOF
                     "actionable": true,
                     "autoFixable": true,
                     "message": "The \"/\" operator for integer division is deprecated in favor of \"//\".",
-                    "url": "https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#integer-division"
+                    "url": "https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#integer-division",
+                    "replacement": {
+                        "startByte": 59,
+                        "endByte": 59,
+                        "newText": "/"
+                    }
                 },
                 {
                     "start": {
@@ -584,7 +589,12 @@ cat > golden/json_report_golden <<EOF
                     "actionable": true,
                     "autoFixable": true,
                     "message": "cfg = \"data\" for attr definitions has no effect and should be removed.",
-                    "url": "https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#attr-cfg"
+                    "url": "https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#attr-cfg",
+                    "replacement": {
+                        "startByte": 95,
+                        "endByte": 109,
+                        "newText": ""
+                    }
                 }
             ]
         },
