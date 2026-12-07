@@ -199,43 +199,55 @@ func TestExcluderRespectsBazelignoreAndIgnoreDirectories(t *testing.T) {
 }
 
 func TestCleanIgnoredPath(t *testing.T) {
+	const (
+		skipped  = ""
+		rejected = "<error>"
+	)
 	for _, tc := range []struct {
-		line    string
-		windows bool
-		want    string // empty if the entry is skipped or rejected
-		wantErr bool
+		line        string
+		want        string
+		wantWindows string
 	}{
-		{"./a//b/", false, "a/b", false},
-		{`third_party\vendor`, false, `third_party\vendor`, false},
-		{`third_party\vendor\`, true, "third_party/vendor", false},
-		{`..\sibling`, true, "", false},
-		{"../sibling", false, "", false},
-		{".", false, "", false},
-		{"/abs", false, "", true},
-		{`\abs`, true, "", true},
-		{`C:\out`, true, "", true},
-		{"C:/out", false, "C:/out", false},
-		// Windows rejects some characters and trailing spaces in names.
-		{"lit*eral", true, "", true},
-		{"a?b", true, "", true},
-		{"a<b", true, "", true},
-		{"a>b", true, "", true},
-		{"ab:c", true, "", true},
-		{"a|b", true, "", true},
-		{`a"b`, true, "", true},
-		{"a\tb", true, "", true},
-		{"dir /sub", true, "", true},
+		{"./a//b/", "a/b", "a/b"},
+		{"with space/sub", "with space/sub", "with space/sub"},
+		{".", skipped, skipped},
+		{"../sibling", skipped, skipped},
+		{"/abs", rejected, rejected},
+		// A backslash is a separator on Windows only.
+		{`third_party\vendor`, `third_party\vendor`, "third_party/vendor"},
+		{`third_party\vendor\`, `third_party\vendor\`, "third_party/vendor"},
+		{`..\sibling`, `..\sibling`, skipped},
+		{`\abs`, `\abs`, rejected},
+		{`C:\out`, `C:\out`, rejected},
+		{"C:/out", "C:/out", rejected},
 		// A drive may prefix a relative path.
-		{"C:foo", true, "C:foo", false},
-		{"with space/sub", true, "with space/sub", false},
-		{"lit*eral", false, "lit*eral", false},
-		{"ab:c", false, "ab:c", false},
-		{"a\tb", false, "a\tb", false},
-		{"dir /sub", false, "dir /sub", false},
+		{"C:foo", "C:foo", "C:foo"},
+		// Windows rejects some characters and trailing spaces in names.
+		{"lit*eral", "lit*eral", rejected},
+		{`lit[?]\*`, `lit[?]\*`, rejected},
+		{"a?b", "a?b", rejected},
+		{"a<b", "a<b", rejected},
+		{"a>b", "a>b", rejected},
+		{"ab:c", "ab:c", rejected},
+		{"a|b", "a|b", rejected},
+		{`a"b`, `a"b`, rejected},
+		{"a\tb", "a\tb", rejected},
+		{"dir /sub", "dir /sub", rejected},
 	} {
-		got, err := cleanIgnoredPath(tc.line, tc.windows)
-		if got != tc.want || (err != nil) != tc.wantErr {
-			t.Errorf("cleanIgnoredPath(%q, %t) = %q, %v; want %q, error %t", tc.line, tc.windows, got, err, tc.want, tc.wantErr)
+		got, err := cleanIgnoredPath(tc.line, false)
+		if err != nil {
+			got = rejected
+		}
+		if got != tc.want {
+			t.Errorf("cleanIgnoredPath(%q) = %q, %v; want %q", tc.line, got, err, tc.want)
+		}
+
+		got, err = cleanIgnoredPath(tc.line, true)
+		if err != nil {
+			got = rejected
+		}
+		if got != tc.wantWindows {
+			t.Errorf("cleanIgnoredPath(%q) on Windows = %q, %v; want %q", tc.line, got, err, tc.wantWindows)
 		}
 	}
 }
