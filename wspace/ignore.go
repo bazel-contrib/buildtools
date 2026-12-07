@@ -38,8 +38,10 @@ type IgnoreRules struct {
 	prefixes []string
 	// globs are repository-relative glob patterns from REPO.bazel.
 	globs []string
-	// warnings describe arguments to ignore_directories() that could not be
-	// used because they are not string literals.
+	// warnings describe arguments to ignore_directories() that are not
+	// applied because they are not string literals. Rather than evaluating
+	// Starlark, the tools report them so that users know the directories
+	// they list are not skipped.
 	warnings []string
 }
 
@@ -132,21 +134,21 @@ func readIgnoreDirectories(filename string) ([]string, []string, error) {
 		for _, arg := range call.List {
 			if assign, ok := arg.(*build.AssignExpr); ok {
 				if ident, ok := assign.LHS.(*build.Ident); !ok || ident.Name != "dirs" {
-					warn(arg, "skipping unknown argument to ignore_directories()")
+					warn(arg, "unknown argument to ignore_directories() is not supported; directories it lists will not be skipped")
 					continue
 				}
 				arg = assign.RHS
 			}
 			list, ok := arg.(*build.ListExpr)
 			if !ok {
-				warn(arg, "skipping ignore_directories() argument that is not a list literal")
+				warn(arg, "ignore_directories() argument is not a list literal and cannot be evaluated; directories it lists will not be skipped")
 				continue
 			}
 			for _, elem := range list.List {
 				if str, ok := elem.(*build.StringExpr); ok {
 					globs = append(globs, str.Value)
 				} else {
-					warn(elem, "skipping ignore_directories() entry that is not a string literal")
+					warn(elem, "ignore_directories() entry is not a string literal and cannot be evaluated; directories it matches will not be skipped")
 				}
 			}
 		}

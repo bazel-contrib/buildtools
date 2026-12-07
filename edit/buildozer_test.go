@@ -467,7 +467,7 @@ func TestTargetExpressionToBuildFilesIgnoreWarnings(t *testing.T) {
 	if _, err := targetExpressionToBuildFiles(tmp, "//...", true, &warnings); err != nil {
 		t.Fatal(err)
 	}
-	want := "warning: " + filepath.Join(tmp, "REPO.bazel") + ":1:40: skipping ignore_directories() entry that is not a string literal\n"
+	want := "warning: " + filepath.Join(tmp, "REPO.bazel") + ":1:40: ignore_directories() entry is not a string literal and cannot be evaluated; directories it matches will not be skipped\n"
 	if got := warnings.String(); got != want {
 		t.Errorf("warnings = %q, want %q", got, want)
 	}

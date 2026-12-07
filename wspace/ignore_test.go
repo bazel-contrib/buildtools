@@ -131,8 +131,8 @@ ignore_directories(["foo"])`,
 			repo:     `ignore_directories(["foo", BAR, "baz" + "qux"])`,
 			expected: []string{"foo"},
 			warnings: []string{
-				"REPO.bazel:1:28: skipping ignore_directories() entry that is not a string literal",
-				"REPO.bazel:1:33: skipping ignore_directories() entry that is not a string literal",
+				"REPO.bazel:1:28: ignore_directories() entry is not a string literal and cannot be evaluated; directories it matches will not be skipped",
+				"REPO.bazel:1:33: ignore_directories() entry is not a string literal and cannot be evaluated; directories it matches will not be skipped",
 			},
 		},
 		{
@@ -140,7 +140,7 @@ ignore_directories(["foo"])`,
 			repo:     `ignore_directories(["vendor"] + ["generated"])`,
 			expected: []string{},
 			warnings: []string{
-				"REPO.bazel:1:20: skipping ignore_directories() argument that is not a list literal",
+				"REPO.bazel:1:20: ignore_directories() argument is not a list literal and cannot be evaluated; directories it lists will not be skipped",
 			},
 		},
 		{
@@ -150,7 +150,7 @@ ignore_directories(["foo"])`,
 ignore_directories(dirs = DIRS)`,
 			expected: []string{},
 			warnings: []string{
-				"REPO.bazel:3:27: skipping ignore_directories() argument that is not a list literal",
+				"REPO.bazel:3:27: ignore_directories() argument is not a list literal and cannot be evaluated; directories it lists will not be skipped",
 			},
 		},
 		{
@@ -158,7 +158,7 @@ ignore_directories(dirs = DIRS)`,
 			repo:     `ignore_directories(paths = ["foo"])`,
 			expected: []string{},
 			warnings: []string{
-				"REPO.bazel:1:20: skipping unknown argument to ignore_directories()",
+				"REPO.bazel:1:20: unknown argument to ignore_directories() is not supported; directories it lists will not be skipped",
 			},
 		},
 		{
