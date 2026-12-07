@@ -252,6 +252,63 @@ func TestEachArgumentUsesItsOwnWorkspace(t *testing.T) {
 	}
 }
 
+func TestNestedWorkspacesUseEveryEnclosingWorkspace(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{
+		"MODULE.bazel":                    "",
+		".bazelignore":                    "e2e/ignored\n",
+		"e2e/ignored/MODULE.bazel":        "",
+		"e2e/ignored/defs.bzl":            "",
+		"e2e/smoke/MODULE.bazel":          "",
+		"e2e/smoke/.bazelignore":          "out\n",
+		"e2e/smoke/out/BUILD":             "",
+		"e2e/smoke/vendor/BUILD":          "",
+		"e2e/smoke/generated/BUILD":       "",
+		"e2e/smoke/pkg/BUILD":             "",
+		"e2e/smoke/pkg/out/BUILD":         "",
+		"e2e/smoke/pkg/e2e/smoke/x/BUILD": "",
+	})
+	// One pattern is relative to the outer workspace, the other to the nested one.
+	patterns := []string{"e2e/smoke/vendor", "generated"}
+	smoke := filepath.Join("e2e", "smoke")
+	for _, tc := range []struct {
+		wd   string
+		arg  string
+		want []string
+	}{
+		{".", ".", []string{
+			"MODULE.bazel",
+			filepath.Join(smoke, "MODULE.bazel"),
+			filepath.Join(smoke, "pkg", "BUILD"),
+			filepath.Join(smoke, "pkg", "e2e", "smoke", "x", "BUILD"),
+			filepath.Join(smoke, "pkg", "out", "BUILD"),
+		}},
+		{"e2e/smoke", ".", []string{
+			"MODULE.bazel",
+			filepath.Join("pkg", "BUILD"),
+			filepath.Join("pkg", "e2e", "smoke", "x", "BUILD"),
+			filepath.Join("pkg", "out", "BUILD"),
+		}},
+		{"e2e/ignored", ".", []string{}},
+		{"e2e/ignored", "defs.bzl", []string{}},
+		{"e2e/smoke", "vendor", []string{}},
+		{"e2e/smoke/vendor", "BUILD", []string{}},
+		{"e2e/smoke", "generated", []string{}},
+		{"e2e/smoke/out", ".", []string{}},
+	} {
+		t.Run(tc.wd+"/"+tc.arg, func(t *testing.T) {
+			t.Chdir(filepath.Join(root, filepath.FromSlash(tc.wd)))
+			files, err := ExpandDirectories([]string{filepath.FromSlash(tc.arg)}, patterns, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(files, tc.want) {
+				t.Errorf("ExpandDirectories() = %q, want %q", files, tc.want)
+			}
+		})
+	}
+}
+
 func TestExcludesWithoutWorkspaceMarkers(t *testing.T) {
 	root := t.TempDir()
 	writeFiles(t, root, map[string]string{
