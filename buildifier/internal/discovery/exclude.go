@@ -48,7 +48,7 @@ type excludePattern struct {
 func newExcluder(root string, patterns []string, respectIgnores bool) (*Excluder, error) {
 	e := &Excluder{}
 	for _, pattern := range patterns {
-		if err := e.add(pattern, false); err != nil {
+		if err := e.add(bazelGlobEscaper.Replace(pattern), false); err != nil {
 			return nil, fmt.Errorf("invalid exclude pattern %q: %w", pattern, err)
 		}
 	}
@@ -60,7 +60,7 @@ func newExcluder(root string, patterns []string, respectIgnores bool) (*Excluder
 		return nil, err
 	}
 	for _, dir := range ignored {
-		if err := e.add(escapeGlob(dir), true); err != nil {
+		if err := e.add(literalPathEscaper.Replace(dir), true); err != nil {
 			return nil, fmt.Errorf("invalid .bazelignore entry %q: %w", dir, err)
 		}
 	}
@@ -69,7 +69,7 @@ func newExcluder(root string, patterns []string, respectIgnores bool) (*Excluder
 		return nil, err
 	}
 	for _, pattern := range ignored {
-		if err := e.add(pattern, true); err != nil {
+		if err := e.add(bazelGlobEscaper.Replace(pattern), true); err != nil {
 			return nil, fmt.Errorf("invalid ignore_directories() pattern %q in REPO.bazel: %w", pattern, err)
 		}
 	}
@@ -90,9 +90,6 @@ func (e *Excluder) add(pattern string, dirsOnly bool) error {
 			return fmt.Errorf("invalid path segment %q", segment)
 		case segment != "**" && strings.Contains(segment, "**"):
 			return errors.New("'**' must be a whole path segment")
-		}
-		if _, err := path.Match(segment, ""); err != nil {
-			return err
 		}
 	}
 	e.patterns = append(e.patterns, excludePattern{segments: segments, dirsOnly: dirsOnly})
@@ -154,18 +151,12 @@ func matchSegments(pattern, segments []string) bool {
 	return patternPos == len(pattern)
 }
 
-// escapeGlob escapes the glob metacharacters of a literal path.
-func escapeGlob(literal string) string {
-	var b strings.Builder
-	for _, r := range literal {
-		switch r {
-		case '*', '?', '[', '\\':
-			b.WriteRune('\\')
-		}
-		b.WriteRune(r)
-	}
-	return b.String()
-}
+// path.Match also interprets character classes and backslash escapes. Bazel
+// patterns only use * and ?, while .bazelignore paths are entirely literal.
+var (
+	bazelGlobEscaper   = strings.NewReplacer(`\`, `\\`, "[", `\[`)
+	literalPathEscaper = strings.NewReplacer(`\`, `\\`, "[", `\[`, "*", `\*`, "?", `\?`)
+)
 
 // readBazelignore returns the paths listed in a .bazelignore file, if any.
 func readBazelignore(filename string) ([]string, error) {

@@ -65,6 +65,11 @@ func TestExcluderMatchesGlobSyntax(t *testing.T) {
 		{"a/**", "a", true},
 		{"a/**", "a/x/y", true},
 		{"**", "anything/at/all", true},
+		{"web/pages/[id]/**", "web/pages/[id]/index.bzl", true},
+		{"web/pages/[id]/**", "web/pages/i/index.bzl", false},
+		{"vendor/[ab", "vendor/[ab", true},
+		{`pkg/back\slash?`, `pkg/back\slash1`, true},
+		{`pkg/back\`, `pkg/back\`, true},
 		{"?.bzl", "a.bzl", true},
 		{"?.bzl", "ab.bzl", false},
 	} {
@@ -90,7 +95,7 @@ func TestExcluderNeverExcludesTheRoot(t *testing.T) {
 }
 
 func TestExcluderRejectsInvalidPatterns(t *testing.T) {
-	for _, pattern := range []string{"", "/abs", "a//b", "./a", "a/../b", "a**", "**b/c", "["} {
+	for _, pattern := range []string{"", "/abs", "a//b", "./a", "a/../b", "a**", "**b/c"} {
 		if _, err := newExcluder(t.TempDir(), []string{pattern}, false); err == nil {
 			t.Errorf("newExcluder(%q) succeeded, want an error", pattern)
 		} else if !strings.Contains(err.Error(), "invalid exclude pattern") {
@@ -102,8 +107,8 @@ func TestExcluderRejectsInvalidPatterns(t *testing.T) {
 func TestExcluderRespectsBazelignoreAndIgnoreDirectories(t *testing.T) {
 	root := t.TempDir()
 	writeFiles(t, root, map[string]string{
-		".bazelignore": "# comment\n\nignored\n./pkg//discard/.././dotted/\nlit*eral\n",
-		"REPO.bazel":   "ignore_directories([\"**/node_modules\", \"vendor/*\"])\n",
+		".bazelignore": "# comment\n\nignored\n./pkg//discard/.././dotted/\nlit*eral\nlit[?]\\*\n",
+		"REPO.bazel":   "ignore_directories([\"**/node_modules\", \"vendor/*\", \"web/[id]\"])\n",
 	})
 
 	for _, respect := range []bool{true, false} {
@@ -119,9 +124,13 @@ func TestExcluderRespectsBazelignoreAndIgnoreDirectories(t *testing.T) {
 			{"ignored", true, respect},
 			{"ignored", false, false},
 			{"pkg/dotted", true, respect},
+			// .bazelignore entries are literal paths.
 			{"lit*eral", true, respect},
-			// .bazelignore entries are literal paths, not globs.
 			{"litteral", true, false},
+			{`lit[?]\*`, true, respect},
+			{`lit[?]\x`, true, false},
+			{"web/[id]", true, respect},
+			{"web/i", true, false},
 			{"pkg/node_modules", true, respect},
 			{"pkg/ignored", true, false},
 			{"vendor/pkg", true, respect},
