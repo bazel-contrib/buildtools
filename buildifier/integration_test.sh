@@ -409,6 +409,19 @@ diff -u test_dir/.buildifier.example.json golden/.buildifier.example.json
   diff -u excluded/nested/excluded.bzl ../golden/test.bzl.golden
 )
 
+# An unsupported ignore expression in a later workspace must fail before
+# formatting files that were already discovered.
+(
+  mkdir -p computed_ignores
+  echo 'ignore_directories(["vendor"] + ["generated"])' > computed_ignores/REPO.bazel
+  cp golden/excluded.bzl test_dir/untouched.bzl
+  ret=0
+  "$buildifier" -r -respect_ignores test_dir/untouched.bzl computed_ignores 2> stderr || ret=$?
+  [[ $ret -eq 3 ]] || die "Unsupported ignore_directories expression: expected exit 3, got $ret"
+  grep -Fq 'ignore_directories()' stderr || die "Missing ignore_directories diagnostic"
+  diff -u test_dir/untouched.bzl golden/excluded.bzl
+)
+
 # Test run on a directory without -r
 "$buildifier" test_dir || ret=$?
 if [[ $ret -ne 3 ]]; then

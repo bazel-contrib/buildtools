@@ -267,3 +267,36 @@ func TestExcludesWithoutWorkspaceMarkers(t *testing.T) {
 		t.Errorf("ExpandDirectories() = %q, want %q", files, want)
 	}
 }
+
+func TestReadIgnoreDirectoriesLiteralSequences(t *testing.T) {
+	for _, arg := range []string{`["vendor", "generated"]`, `("vendor", "generated")`} {
+		root := t.TempDir()
+		writeFiles(t, root, map[string]string{"REPO.bazel": "ignore_directories(" + arg + ")\n"})
+		got, err := readIgnoreDirectories(filepath.Join(root, "REPO.bazel"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := []string{"vendor", "generated"}; !reflect.DeepEqual(got, want) {
+			t.Errorf("ignore_directories(%s) = %q, want %q", arg, got, want)
+		}
+	}
+}
+
+func TestReadIgnoreDirectoriesUnsupportedExpressions(t *testing.T) {
+	for _, tc := range []struct {
+		arg  string
+		expr string
+	}{
+		{`["vendor"] + ["generated"]`, `["vendor"] + ["generated"]`},
+		{`dirs`, `dirs`},
+		{`["vendor", dirs[0]]`, `dirs[0]`},
+	} {
+		root := t.TempDir()
+		filename := filepath.Join(root, "REPO.bazel")
+		writeFiles(t, root, map[string]string{"REPO.bazel": "dirs = [\"generated\"]\nignore_directories(" + tc.arg + ")\n"})
+		got, err := readIgnoreDirectories(filename)
+		if got != nil || err == nil || !strings.Contains(err.Error(), filename+":2:") || !strings.Contains(err.Error(), "cannot evaluate "+tc.expr) {
+			t.Errorf("ignore_directories(%s) returned %q, %v; want an error locating %q", tc.arg, got, err, tc.expr)
+		}
+	}
+}

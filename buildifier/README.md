@@ -45,7 +45,9 @@ buildifier -r -exclude='third_party/**/vendor' -exclude='**/node_modules' .
 
 To also skip directories listed in `.bazelignore` or matched by
 `ignore_directories()` in `REPO.bazel`, pass `-respect_ignores` or set
-`"respectIgnores": true` in `.buildifier.json`.
+`"respectIgnores": true` in `.buildifier.json`. Buildifier reads literal lists or
+tuples of strings passed to `ignore_directories()`. If a pattern requires
+evaluating a Starlark expression, Buildifier reports it before formatting any files.
 
 Buildifier supports the following file types: `BUILD`, `WORKSPACE`, `.bzl`, and
 default, the latter is reserved for Starlark files buildifier doesn't know about

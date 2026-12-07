@@ -211,16 +211,28 @@ func readIgnoreDirectories(filename string) ([]string, error) {
 			if assign, ok := arg.(*build.AssignExpr); ok {
 				arg = assign.RHS
 			}
-			list, ok := arg.(*build.ListExpr)
-			if !ok {
-				continue
+			var items []build.Expr
+			switch seq := arg.(type) {
+			case *build.ListExpr:
+				items = seq.List
+			case *build.TupleExpr:
+				items = seq.List
+			default:
+				return nil, unsupportedIgnoreExpression(filename, arg)
 			}
-			for _, item := range list.List {
-				if str, ok := item.(*build.StringExpr); ok {
-					patterns = append(patterns, str.Value)
+			for _, item := range items {
+				str, ok := item.(*build.StringExpr)
+				if !ok {
+					return nil, unsupportedIgnoreExpression(filename, item)
 				}
+				patterns = append(patterns, str.Value)
 			}
 		}
 	}
 	return patterns, nil
+}
+
+func unsupportedIgnoreExpression(filename string, expr build.Expr) error {
+	pos, _ := expr.Span()
+	return fmt.Errorf("%s:%d:%d: buildifier requires a literal list or tuple of strings for ignore_directories(), cannot evaluate %s", filename, pos.Line, pos.LineRune, build.FormatString(expr))
 }
