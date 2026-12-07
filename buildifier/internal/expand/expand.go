@@ -47,10 +47,10 @@ func skip(info os.FileInfo) bool {
 
 // Directories takes a list of file/directory names and returns a list with file names
 // by traversing each directory recursively and searching for relevant Starlark files.
-// If respectBazelignore is true, directories ignored by Bazel (via .bazelignore or
+// If respectIgnores is true, directories ignored by Bazel (via .bazelignore or
 // ignore_directories() in REPO.bazel) are skipped, including directories passed
 // explicitly. Files passed explicitly are always returned.
-func Directories(args []string, respectBazelignore bool) ([]string, error) {
+func Directories(args []string, respectIgnores bool) ([]string, error) {
 	files := []string{}
 	ignoreRulesByRoot := make(map[string]*wspace.IgnoreRules)
 	for _, arg := range args {
@@ -65,7 +65,7 @@ func Directories(args []string, respectBazelignore bool) ([]string, error) {
 
 		var root string
 		var ignoreRules *wspace.IgnoreRules
-		if respectBazelignore {
+		if respectIgnores {
 			root, ignoreRules, err = findIgnoreRules(arg, ignoreRulesByRoot)
 			if err != nil {
 				return []string{}, err

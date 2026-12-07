@@ -34,7 +34,7 @@ buildifier -r path/to/dir
 
 Like Bazel, buildifier skips directories listed in the workspace's
 `.bazelignore` file or matched by `ignore_directories()` in its `REPO.bazel`
-file when searching recursively. Pass `-respect_bazelignore=false` to search
+file when searching recursively. Pass `-respect_ignores=false` to search
 them as well. Ignored directories are skipped even when they are passed on the
 command line, but files passed on the command line are always processed.
 

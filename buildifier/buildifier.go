@@ -193,7 +193,7 @@ func (b *buildifier) run(args []string) int {
 		files := args
 		if b.config.Recursive {
 			var err error
-			files, err = expand.Directories(args, b.config.RespectBazelignore)
+			files, err = expand.Directories(args, b.config.RespectIgnores)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "buildifier: %v\n", err)
 				return 3

@@ -31,7 +31,7 @@ func ExampleNew() {
 	// Output:
 	// {
 	//   "type": "auto",
-	//   "respect_bazelignore": true
+	//   "respect_ignores": true
 	// }
 }
 
@@ -144,7 +144,7 @@ func ExampleExample() {
 	//     "unsorted-dict-items",
 	//     "unused-variable"
 	//   ],
-	//   "respect_bazelignore": true
+	//   "respect_ignores": true
 	// }
 }
 
@@ -169,7 +169,7 @@ func ExampleFlagSet() {
 	// multi_diff: the command specified by the -diff_command flag can diff multiple files in the style of tkdiff (default false) ("false")
 	// path: assume BUILD file has this path relative to the workspace directory ("")
 	// r: find starlark files recursively ("false")
-	// respect_bazelignore: when finding starlark files recursively, skip directories listed in .bazelignore and in ignore_directories() in REPO.bazel ("true")
+	// respect_ignores: when finding starlark files recursively, skip directories listed in .bazelignore and in ignore_directories() in REPO.bazel ("true")
 	// tables: path to JSON file with custom table definitions which will replace the built-in tables ("")
 	// type: Input file type: build (for BUILD files), bzl (for .bzl files), workspace (for WORKSPACE files), module (for MODULE.bazel files), repo (for REPO.bazel files), vendor (for VENDOR.bazel files), default (for generic Starlark files) or auto (default, based on the filename) ("auto")
 	// v: print verbose information to standard error ("false")
@@ -196,7 +196,7 @@ func ExampleFlagSet_parse() {
 		"--multi_diff=true",
 		"--path=pkg/foo",
 		"-r",
-		"--respect_bazelignore=false",
+		"--respect_ignores=false",
 		"--tables=/path/to/tables.json",
 		"--type=default",
 		"-v",
@@ -219,7 +219,7 @@ func ExampleFlagSet_parse() {
 	//   "lint": "fix",
 	//   "warnings": "+print,-no-effect",
 	//   "recursive": true,
-	//   "respect_bazelignore": false,
+	//   "respect_ignores": false,
 	//   "verbose": true,
 	//   "diffCommand": "diff",
 	//   "multiDiff": true,

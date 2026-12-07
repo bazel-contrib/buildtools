@@ -197,15 +197,15 @@ func TestDirectoriesRespectsBazelignore(t *testing.T) {
 	}
 
 	tests := []struct {
-		name               string
-		args               []string
-		respectBazelignore bool
-		want               []string
+		name           string
+		args           []string
+		respectIgnores bool
+		want           []string
 	}{
 		{
-			name:               "respect bazelignore",
-			args:               []string{tmp},
-			respectBazelignore: true,
+			name:           "respect bazelignore",
+			args:           []string{tmp},
+			respectIgnores: true,
 			want: []string{
 				"BUILD",
 				"MODULE.bazel",
@@ -217,9 +217,9 @@ func TestDirectoriesRespectsBazelignore(t *testing.T) {
 			},
 		},
 		{
-			name:               "ignore bazelignore",
-			args:               []string{tmp},
-			respectBazelignore: false,
+			name:           "ignore bazelignore",
+			args:           []string{tmp},
+			respectIgnores: false,
 			want: []string{
 				"BUILD",
 				"MODULE.bazel",
@@ -236,9 +236,9 @@ func TestDirectoriesRespectsBazelignore(t *testing.T) {
 			},
 		},
 		{
-			name:               "subdirectory argument",
-			args:               []string{filepath.Join(tmp, "a")},
-			respectBazelignore: true,
+			name:           "subdirectory argument",
+			args:           []string{filepath.Join(tmp, "a")},
+			respectIgnores: true,
 			want: []string{
 				"a/BUILD",
 				"a/b/node_modules_extra/BUILD",
@@ -246,30 +246,30 @@ func TestDirectoriesRespectsBazelignore(t *testing.T) {
 			},
 		},
 		{
-			name:               "explicitly passed ignored directory",
-			args:               []string{filepath.Join(tmp, "ignored")},
-			respectBazelignore: true,
-			want:               []string{},
+			name:           "explicitly passed ignored directory",
+			args:           []string{filepath.Join(tmp, "ignored")},
+			respectIgnores: true,
+			want:           []string{},
 		},
 		{
-			name:               "directory inside an ignored directory",
-			args:               []string{filepath.Join(tmp, "ignored", "sub")},
-			respectBazelignore: true,
-			want:               []string{},
+			name:           "directory inside an ignored directory",
+			args:           []string{filepath.Join(tmp, "ignored", "sub")},
+			respectIgnores: true,
+			want:           []string{},
 		},
 		{
-			name:               "explicitly passed ignored directory without bazelignore",
-			args:               []string{filepath.Join(tmp, "ignored")},
-			respectBazelignore: false,
+			name:           "explicitly passed ignored directory without bazelignore",
+			args:           []string{filepath.Join(tmp, "ignored")},
+			respectIgnores: false,
 			want: []string{
 				"ignored/BUILD",
 				"ignored/sub/BUILD",
 			},
 		},
 		{
-			name:               "explicitly passed ignored file",
-			args:               []string{filepath.Join(tmp, "ignored", "BUILD")},
-			respectBazelignore: true,
+			name:           "explicitly passed ignored file",
+			args:           []string{filepath.Join(tmp, "ignored", "BUILD")},
+			respectIgnores: true,
 			want: []string{
 				"ignored/BUILD",
 			},
@@ -278,7 +278,7 @@ func TestDirectoriesRespectsBazelignore(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			files, err := Directories(tt.args, tt.respectBazelignore)
+			files, err := Directories(tt.args, tt.respectIgnores)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -292,7 +292,7 @@ func TestDirectoriesRespectsBazelignore(t *testing.T) {
 			}
 			sort.Strings(got)
 			if !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("Directories(%q, %v) = %q, want %q", tt.args, tt.respectBazelignore, got, tt.want)
+				t.Errorf("Directories(%q, %v) = %q, want %q", tt.args, tt.respectIgnores, got, tt.want)
 			}
 		})
 	}

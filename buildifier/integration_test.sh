@@ -377,7 +377,7 @@ cat > golden/.buildifier.example.json <<EOF
     "unsorted-dict-items",
     "unused-variable"
   ],
-  "respect_bazelignore": true
+  "respect_ignores": true
 }
 EOF
 

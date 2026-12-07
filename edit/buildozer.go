@@ -60,7 +60,7 @@ type Options struct {
 	IsPrintingJSON       bool      // output serialized devtools.buildozer.Output json instead of human-readable strings
 	OutWriter            io.Writer // where to write normal output (`os.Stdout` will be used if not specified)
 	ErrWriter            io.Writer // where to write error output (`os.Stderr` will be used if not specified)
-	RespectBazelignore   bool      // whether to ignore paths from .bazelignore and REPO.bazel ignore_directories
+	RespectBazelignore   bool      // whether to skip directories ignored by .bazelignore or REPO.bazel ignore_directories (set by -respect_ignores)
 	DisableSymlinkSafety bool      // whether to disable symlink safety checks
 }
 
@@ -1428,7 +1428,7 @@ var EditFile = func(fi os.FileInfo, name string) error {
 // Given a target, whose package may contain a trailing "/...", returns all
 // existing BUILD file paths which match the package. Warnings about the ignore
 // rules are written to warnings.
-func targetExpressionToBuildFiles(rootDir string, target string, respectBazelignore bool, warnings io.Writer) ([]string, error) {
+func targetExpressionToBuildFiles(rootDir string, target string, respectIgnores bool, warnings io.Writer) ([]string, error) {
 	file, _, _, _ := InterpretLabelForWorkspaceLocation(rootDir, target)
 	if rootDir == "" {
 		var err error
@@ -1442,7 +1442,7 @@ func targetExpressionToBuildFiles(rootDir string, target string, respectBazelign
 		return []string{file}, nil
 	}
 	searchDir := strings.TrimSuffix(file, suffix)
-	if !respectBazelignore {
+	if !respectIgnores {
 		return findBuildFiles(searchDir, nil), nil
 	}
 
