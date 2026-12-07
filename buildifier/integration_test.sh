@@ -139,7 +139,7 @@ cp test_dir/.git/git.bzl golden/git.bzl
 cp test_dir/excluded/nested/excluded.bzl golden/excluded.bzl
 
 "$buildifier" < test_dir/BUILD > stdout
-"$buildifier" -r --exclude='test_dir/excluded/*' test_dir
+"$buildifier" -r --exclude='excluded/*' test_dir
 "$buildifier" test.bzl
 "$buildifier" --path=foo.bzl test2.bzl
 "$buildifier" --config=test_dir/.buildifier.test.json < test_dir/test.bzl > test_dir/test.bzl.BUILD.out

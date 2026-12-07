@@ -52,7 +52,7 @@ func TestExcluderMatchesGlobSyntax(t *testing.T) {
 		{"**/node_modules", "a/b/node_modules", true},
 		{"**/node_modules", "a/node_modules_x", false},
 		{"vendor/*", "vendor/x", true},
-		{"vendor/*", "vendor/x/y", false},
+		{"vendor/*", "vendor/x/y", true},
 		{"*.bzl", "defs.bzl", true},
 		{"*.bzl", "pkg/defs.bzl", false},
 		{"a/**/b.bzl", "a/b.bzl", true},
@@ -67,23 +67,20 @@ func TestExcluderMatchesGlobSyntax(t *testing.T) {
 		if err != nil {
 			t.Fatalf("newExcluder(%q) returned error: %v", tc.pattern, err)
 		}
-		if got := e.excludedAbs(filepath.Join(root, filepath.FromSlash(tc.path))); got != tc.want {
+		if got := e.Excluded(tc.path, false); got != tc.want {
 			t.Errorf("pattern %q, path %q: excluded = %t, want %t", tc.pattern, tc.path, got, tc.want)
 		}
 	}
 }
 
-func TestExcluderNeverExcludesTheRootOrOutsidePaths(t *testing.T) {
+func TestExcluderNeverExcludesTheRoot(t *testing.T) {
 	root := t.TempDir()
 	e, err := newExcluder(root, []string{"**"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e.excludedAbs(root) {
+	if e.Excluded(".", true) {
 		t.Error("the root itself is excluded")
-	}
-	if e.excludedAbs(filepath.Dir(root)) {
-		t.Error("a path outside the root is excluded")
 	}
 }
 
@@ -121,7 +118,7 @@ func TestExcluderRespectsBazelignoreAndIgnoreDirectories(t *testing.T) {
 			{"pkg/node_modules", respect},
 			{"pkg/ignored", false},
 		} {
-			if got := e.excludedAbs(filepath.Join(root, filepath.FromSlash(tc.path))); got != tc.want {
+			if got := e.Excluded(tc.path, true); got != tc.want {
 				t.Errorf("respect=%t, path %q: excluded = %t, want %t", respect, tc.path, got, tc.want)
 			}
 		}
@@ -173,6 +170,80 @@ func TestExpandDirectoriesExcludesRelativeToTheWorkspaceRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	if want := []string{"BUILD"}; !reflect.DeepEqual(files, want) {
+		t.Errorf("ExpandDirectories() = %q, want %q", files, want)
+	}
+}
+
+func TestExcludedSubtreeAtDifferentStartingPaths(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{
+		"MODULE.bazel":               "",
+		".bazelignore":               "vendor\n",
+		"vendor/nested/BUILD":        "",
+		"pkg/generated/nested/BUILD": "",
+		"pkg/keep.bzl":               "",
+	})
+	for _, tc := range []struct {
+		wd  string
+		arg string
+	}{
+		{".", "vendor"},
+		{".", "vendor/nested"},
+		{"vendor/nested", "."},
+		{"vendor", "nested/BUILD"},
+		{"pkg", "generated/nested"},
+		{"pkg/generated/nested", "BUILD"},
+		{"pkg", "keep.bzl"},
+	} {
+		t.Run(tc.wd+"/"+tc.arg, func(t *testing.T) {
+			t.Chdir(filepath.Join(root, filepath.FromSlash(tc.wd)))
+			files, err := ExpandDirectories([]string{filepath.FromSlash(tc.arg)}, []string{"pkg/generated", "pkg/keep.bzl"}, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(files) != 0 {
+				t.Errorf("discovered excluded files %q", files)
+			}
+		})
+	}
+}
+
+func TestEachArgumentUsesItsOwnWorkspace(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{
+		"a/MODULE.bazel":  "",
+		"a/.bazelignore":  "pkg/one\n",
+		"a/pkg/one/BUILD": "",
+		"a/pkg/two/BUILD": "",
+		"b/REPO.bazel":    "ignore_directories([\"pkg/two\"])\n",
+		"b/pkg/one/BUILD": "",
+		"b/pkg/two/BUILD": "",
+	})
+	t.Chdir(filepath.Join(root, "a"))
+
+	other := filepath.Join("..", "b", "pkg")
+	files, err := ExpandDirectories([]string{"pkg", other}, nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{filepath.Join("pkg", "two", "BUILD"), filepath.Join(other, "one", "BUILD")}
+	if !reflect.DeepEqual(files, want) {
+		t.Errorf("ExpandDirectories() = %q, want %q", files, want)
+	}
+}
+
+func TestExcludesWithoutWorkspaceMarkers(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{
+		"pkg/skip/BUILD": "",
+		"pkg/keep/BUILD": "",
+	})
+	t.Chdir(root)
+	files, err := ExpandDirectories([]string{"pkg"}, []string{"pkg/skip"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{filepath.Join("pkg", "keep", "BUILD")}; !reflect.DeepEqual(files, want) {
 		t.Errorf("ExpandDirectories() = %q, want %q", files, want)
 	}
 }

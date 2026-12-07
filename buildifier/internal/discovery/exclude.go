@@ -26,7 +26,6 @@ import (
 	"strings"
 
 	"github.com/bazel-contrib/buildtools/v10/build"
-	"github.com/bazel-contrib/buildtools/v10/wspace"
 )
 
 // Excluder decides which paths are skipped during recursive file discovery.
@@ -38,47 +37,21 @@ import (
 // .buildifier.json. A pattern matching a directory excludes all of its
 // contents, and a pattern matching a file excludes that file.
 type Excluder struct {
-	// root is the absolute directory that patterns are relative to.
-	root string
 	// patterns holds each pattern split into its path segments.
 	patterns [][]string
 }
 
-// NewExcluder returns an Excluder for the given patterns, relative to the
-// workspace root containing the working directory, or to the working
-// directory if there is no workspace. If respectBazelignore is true, the
-// paths listed in the workspace's .bazelignore and the patterns passed to
-// ignore_directories() in its REPO.bazel are excluded too.
-func NewExcluder(patterns []string, respectBazelignore bool) (*Excluder, error) {
-	root, err := excludeRoot()
-	if err != nil {
-		return nil, err
-	}
-	return newExcluder(root, patterns, respectBazelignore)
-}
-
-func excludeRoot() (string, error) {
-	wd, err := os.Getwd()
-	if err != nil {
-		return "", err
-	}
-	if root, _ := wspace.FindWorkspaceRoot(wd); root != "" {
-		return root, nil
-	}
-	return wd, nil
-}
-
-func newExcluder(root string, patterns []string, respectBazelignore bool) (*Excluder, error) {
-	e := &Excluder{root: filepath.Clean(root)}
+func newExcluder(root string, patterns []string, respectIgnores bool) (*Excluder, error) {
+	e := &Excluder{}
 	for _, pattern := range patterns {
 		if err := e.add(pattern); err != nil {
 			return nil, fmt.Errorf("invalid exclude pattern %q: %w", pattern, err)
 		}
 	}
-	if !respectBazelignore {
+	if !respectIgnores {
 		return e, nil
 	}
-	ignored, err := readBazelignore(filepath.Join(e.root, ".bazelignore"))
+	ignored, err := readBazelignore(filepath.Join(root, ".bazelignore"))
 	if err != nil {
 		return nil, err
 	}
@@ -87,7 +60,7 @@ func newExcluder(root string, patterns []string, respectBazelignore bool) (*Excl
 			return nil, fmt.Errorf("invalid .bazelignore entry %q: %w", dir, err)
 		}
 	}
-	ignored, err = readIgnoreDirectories(filepath.Join(e.root, "REPO.bazel"))
+	ignored, err = readIgnoreDirectories(filepath.Join(root, "REPO.bazel"))
 	if err != nil {
 		return nil, err
 	}
@@ -122,28 +95,22 @@ func (e *Excluder) add(pattern string) error {
 	return nil
 }
 
-// Excluded reports whether a path, absolute or relative to the working
-// directory, is excluded.
-func (e *Excluder) Excluded(filename string) bool {
-	if e == nil || len(e.patterns) == 0 {
-		return false
+// Excluded reports whether the entry or any of its ancestor directories matches
+// an exclusion. rel is a slash-separated path relative to the workspace root,
+// or "." for the root itself.
+func (e *Excluder) Excluded(rel string, isDir bool) bool {
+	for ; rel != "."; rel = path.Dir(rel) {
+		if e.matches(rel, isDir) {
+			return true
+		}
+		isDir = true
 	}
-	abs, err := filepath.Abs(filename)
-	if err != nil {
-		return false
-	}
-	return e.excludedAbs(abs)
+	return false
 }
 
-// excludedAbs is Excluded for an absolute, clean path.
-func (e *Excluder) excludedAbs(abs string) bool {
-	if e == nil || len(e.patterns) == 0 {
-		return false
-	}
-	rel, ok := relativeTo(e.root, abs)
-	if !ok {
-		return false
-	}
+// matches checks only the given entry. The walker can skip checking ancestors
+// because it prunes matching directories before visiting their children.
+func (e *Excluder) matches(rel string, isDir bool) bool {
 	segments := strings.Split(rel, "/")
 	for _, pattern := range e.patterns {
 		if matchSegments(pattern, segments) {
@@ -151,19 +118,6 @@ func (e *Excluder) excludedAbs(abs string) bool {
 		}
 	}
 	return false
-}
-
-// relativeTo returns the slash-separated path of abs relative to root, if abs
-// is strictly inside root.
-func relativeTo(root, abs string) (string, bool) {
-	prefix := root
-	if !strings.HasSuffix(prefix, string(filepath.Separator)) {
-		prefix += string(filepath.Separator)
-	}
-	if !strings.HasPrefix(abs, prefix) || len(abs) == len(prefix) {
-		return "", false
-	}
-	return filepath.ToSlash(abs[len(prefix):]), true
 }
 
 func matchSegments(pattern, segments []string) bool {

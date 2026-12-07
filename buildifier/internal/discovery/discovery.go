@@ -19,8 +19,11 @@ package discovery
 
 import (
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
+
+	"github.com/bazel-contrib/buildtools/v10/wspace"
 )
 
 func isStarlarkFile(name string) bool {
@@ -38,63 +41,120 @@ func isStarlarkFile(name string) bool {
 	return name == "BUILD" || name == "WORKSPACE" || name == "WORKSPACE.bzlmod"
 }
 
-func skip(info os.FileInfo) bool {
-	return info.IsDir() && info.Name() == ".git"
-}
-
-// ExpandDirectories takes a list of file/directory names and returns a list with file names
-// by traversing each directory recursively and searching for relevant Starlark files. Paths
-// that match the configured exclusions are skipped.
+// ExpandDirectories expands directory arguments to Starlark files. Exclusions
+// are relative to the workspace containing each argument.
 func ExpandDirectories(args []string, patterns []string, respectIgnores bool) ([]string, error) {
-	var excluder *Excluder
-	if len(patterns) > 0 || respectIgnores {
-		var err error
-		excluder, err = NewExcluder(patterns, respectIgnores)
-		if err != nil {
-			return []string{}, err
-		}
-	}
 	files := []string{}
+	excluders := make(map[string]*Excluder)
 	for _, arg := range args {
-		info, err := os.Stat(arg)
+		info, err := os.Lstat(arg)
 		if err != nil {
 			return []string{}, err
 		}
+		symlink := info.Mode()&os.ModeSymlink != 0
+		if symlink {
+			info, err = os.Stat(arg)
+			if err != nil {
+				return []string{}, err
+			}
+		}
+
+		var excluder *Excluder
+		var rel string
+		if len(patterns) > 0 || respectIgnores {
+			root, relativeArg, err := workspacePath(arg, info.IsDir())
+			if err != nil {
+				return []string{}, err
+			}
+			rel = relativeArg
+			excluder = excluders[root]
+			if excluder == nil {
+				excluder, err = newExcluder(root, patterns, respectIgnores)
+				if err != nil {
+					return []string{}, err
+				}
+				excluders[root] = excluder
+			}
+			if excluder.Excluded(rel, info.IsDir()) {
+				continue
+			}
+		}
+
 		if !info.IsDir() {
 			files = append(files, arg)
 			continue
 		}
-		err = filepath.Walk(arg, func(filename string, info os.FileInfo, err error) error {
-			// Check exclusions first, so that excluded paths never fail the run,
-			// e.g. when they are unreadable.
-			if excluder.Excluded(filename) {
-				if err == nil && info.IsDir() {
-					return filepath.SkipDir
-				}
-				return nil
-			}
-			if err != nil {
-				return err
-			}
-			if skip(info) {
-				return filepath.SkipDir
-			}
-			if !info.IsDir() && isStarlarkFile(info.Name()) {
-				// Don't traverse into directory symlinks such as bazel-foo.bzl
-				// for a project called foo.bzl.
-				if info.Mode()&os.ModeSymlink != 0 {
-					stat, err := os.Stat(filename)
-					if err != nil || stat.IsDir() {
-						return nil
-					}
-				}
-				files = append(files, filename)
-			}
-			return nil
-		})
-		if err != nil {
+		if symlink || info.Name() == ".git" {
+			continue
+		}
+		if err := walk(arg, rel, excluder, &files); err != nil {
 			return []string{}, err
 		}
 	}
 	return files, nil
+}
+
+// workspacePath returns the workspace root and the slash-separated path of the
+// argument relative to it. Outside a workspace, use the working directory if
+// it contains the argument, or the argument's own directory otherwise.
+func workspacePath(arg string, isDir bool) (string, string, error) {
+	abs, err := filepath.Abs(arg)
+	if err != nil {
+		return "", "", err
+	}
+	dir := abs
+	if !isDir {
+		dir = filepath.Dir(abs)
+	}
+	root, _ := wspace.FindWorkspaceRoot(dir)
+	if root == "" {
+		wd, err := os.Getwd()
+		if err != nil {
+			return "", "", err
+		}
+		if rel, err := filepath.Rel(wd, abs); err == nil && filepath.IsLocal(rel) {
+			return wd, filepath.ToSlash(rel), nil
+		}
+		root = dir
+	}
+	rel, err := filepath.Rel(root, abs)
+	return root, filepath.ToSlash(rel), err
+}
+
+// walk carries the argument's filesystem spelling for returned filenames and
+// a workspace-relative path for exclusion matching.
+func walk(dir, rel string, excluder *Excluder, files *[]string) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		var childRel string
+		if excluder != nil {
+			childRel = path.Join(rel, name)
+			if excluder.matches(childRel, entry.IsDir()) {
+				continue
+			}
+		}
+		filename := filepath.Join(dir, name)
+		if entry.IsDir() {
+			if name == ".git" {
+				continue
+			}
+			if err := walk(filename, childRel, excluder, files); err != nil {
+				return err
+			}
+		} else if isStarlarkFile(name) {
+			// Skip dangling links and links to directories such as bazel-foo.bzl.
+			if entry.Type()&os.ModeSymlink != 0 {
+				stat, err := os.Stat(filename)
+				if err != nil || stat.IsDir() {
+					continue
+				}
+			}
+			*files = append(*files, filename)
+		}
+	}
+	return nil
 }

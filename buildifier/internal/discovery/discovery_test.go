@@ -17,6 +17,10 @@ limitations under the License.
 package discovery
 
 import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"runtime"
 	"testing"
 )
 
@@ -163,5 +167,31 @@ func TestIsStarlarkFile(t *testing.T) {
 		if isStarlarkFile(tc.filename) != tc.ok {
 			t.Errorf("Wrong result for %q, want %t", tc.filename, tc.ok)
 		}
+	}
+}
+
+func TestExpandDirectoriesSymlinks(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{"pkg/BUILD": ""})
+	t.Chdir(root)
+	for _, link := range []struct{ name, target string }{
+		{"dir.bzl", "pkg"},
+		{"file.bzl", filepath.Join("pkg", "BUILD")},
+		{"dangling.bzl", "missing"},
+	} {
+		if err := os.Symlink(link.target, link.name); err != nil {
+			if runtime.GOOS == "windows" {
+				t.Skipf("cannot create a symlink: %v", err)
+			}
+			t.Fatal(err)
+		}
+	}
+	files, err := ExpandDirectories([]string{".", "dir.bzl", "file.bzl"}, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"file.bzl", filepath.Join("pkg", "BUILD"), "file.bzl"}
+	if !reflect.DeepEqual(files, want) {
+		t.Errorf("ExpandDirectories() = %q, want %q", files, want)
 	}
 }
