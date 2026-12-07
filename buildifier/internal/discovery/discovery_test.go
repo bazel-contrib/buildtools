@@ -204,3 +204,35 @@ func TestExpandDirectoriesSymlinks(t *testing.T) {
 		t.Errorf("ExpandDirectories with included link returned %v, want a missing target error", err)
 	}
 }
+
+func TestUnreadableDirectoryArgument(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires Unix directory permissions")
+	}
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{"MODULE.bazel": "", "pkg/keep.bzl": "", "vendor/BUILD": ""})
+	vendor := filepath.Join(root, "vendor")
+	if err := os.Chmod(vendor, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(vendor, 0o755) })
+	if _, err := os.ReadDir(vendor); !os.IsPermission(err) {
+		t.Skip("directory permissions are not enforced for the current user")
+	}
+
+	for _, tc := range []struct{ name, cwd, arg string }{
+		{"sibling", filepath.Join(root, "pkg"), filepath.Join("..", "vendor")},
+		{"absolute", t.TempDir(), vendor},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Chdir(tc.cwd)
+			files, err := ExpandDirectories([]string{tc.arg}, []string{"vendor"}, false)
+			if err != nil || len(files) != 0 {
+				t.Errorf("ExpandDirectories with excluded directory = %q, %v; want no files, nil", files, err)
+			}
+			if _, err := ExpandDirectories([]string{tc.arg}, []string{"somewhere_else"}, false); !os.IsPermission(err) {
+				t.Errorf("ExpandDirectories with included directory returned %v, want a permission error", err)
+			}
+		})
+	}
+}

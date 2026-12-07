@@ -109,6 +109,11 @@ func workspacePath(arg string, isDir bool) (string, string, error) {
 		dir = filepath.Dir(abs)
 	}
 	root, _ := wspace.FindWorkspaceRoot(dir)
+	if root == "" && isDir {
+		// An inaccessible directory can prevent the marker search from
+		// reaching its parents. A parent may still identify its workspace.
+		root, _ = wspace.FindWorkspaceRoot(filepath.Dir(dir))
+	}
 	if root == "" {
 		wd, err := os.Getwd()
 		if err != nil {
