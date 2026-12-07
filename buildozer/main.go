@@ -132,7 +132,7 @@ func main() {
 		EditVariables:        *editVariables,
 		IsPrintingProto:      *isPrintingProto,
 		IsPrintingJSON:       *isPrintingJSON,
-		RespectIgnores:       *respectIgnores,
+		RespectBazelignore:   *respectIgnores,
 		DisableSymlinkSafety: *disableSymlinkSafety,
 	}
 	os.Exit(edit.Buildozer(opts, flag.Args()))
