@@ -176,11 +176,22 @@ func readBazelignore(filename string) ([]string, error) {
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
-		if dir := path.Clean(line); dir != "." {
+		if dir, ok := cleanIgnoredPath(line); ok {
 			dirs = append(dirs, dir)
 		}
 	}
 	return dirs, scanner.Err()
+}
+
+// cleanIgnoredPath normalizes a .bazelignore entry. Like Bazel, it skips
+// entries that cannot name a directory below the workspace root instead of
+// rejecting them.
+func cleanIgnoredPath(line string) (string, bool) {
+	dir := path.Clean(line)
+	if dir == "." || dir == ".." || strings.HasPrefix(dir, "/") || strings.HasPrefix(dir, "../") {
+		return "", false
+	}
+	return dir, true
 }
 
 // readIgnoreDirectories returns the patterns passed to ignore_directories() in

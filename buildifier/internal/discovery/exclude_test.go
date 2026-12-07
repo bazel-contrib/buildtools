@@ -107,7 +107,7 @@ func TestExcluderRejectsInvalidPatterns(t *testing.T) {
 func TestExcluderRespectsBazelignoreAndIgnoreDirectories(t *testing.T) {
 	root := t.TempDir()
 	writeFiles(t, root, map[string]string{
-		".bazelignore": "# comment\n\nignored\n./pkg//discard/.././dotted/\nlit*eral\nlit[?]\\*\n",
+		".bazelignore": "# comment\n\nignored\n./pkg//discard/.././dotted/\nlit*eral\nlit[?]\\*\n../sibling\n/abs/out\n..\n",
 		"REPO.bazel":   "ignore_directories([\"**/node_modules\", \"vendor/*\", \"web/[id]\"])\n",
 	})
 
@@ -124,6 +124,9 @@ func TestExcluderRespectsBazelignoreAndIgnoreDirectories(t *testing.T) {
 			{"ignored", true, respect},
 			{"ignored", false, false},
 			{"pkg/dotted", true, respect},
+			// Entries outside the workspace are skipped.
+			{"sibling", true, false},
+			{"abs/out", true, false},
 			// .bazelignore entries are literal paths.
 			{"lit*eral", true, respect},
 			{"litteral", true, false},
