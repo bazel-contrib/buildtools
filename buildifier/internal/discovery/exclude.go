@@ -216,11 +216,11 @@ func readBazelignore(filename string, windows bool) ([]string, error) {
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
-		dir, ok, err := cleanIgnoredPath(line, windows)
+		dir, err := cleanIgnoredPath(line, windows)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", filename, err)
 		}
-		if ok {
+		if dir != "" {
 			dirs = append(dirs, dir)
 		}
 	}
@@ -228,27 +228,28 @@ func readBazelignore(filename string, windows bool) ([]string, error) {
 }
 
 // cleanIgnoredPath normalizes a .bazelignore entry. Like Bazel, it rejects
-// absolute paths and skips entries that lead out of the workspace. On Windows,
+// absolute paths and skips entries that lead out of the workspace, for which
+// it returns an empty path. On Windows,
 // Bazel also accepts backslashes as separators and rejects names that are
 // invalid there.
-func cleanIgnoredPath(line string, windows bool) (string, bool, error) {
+func cleanIgnoredPath(line string, windows bool) (string, error) {
 	dir := line
 	if windows {
 		dir = strings.ReplaceAll(dir, `\`, "/")
 	}
 	if strings.HasPrefix(dir, "/") || windows && windowsDrive.MatchString(dir) {
-		return "", false, fmt.Errorf("%q cannot be an absolute path", line)
+		return "", fmt.Errorf("%q cannot be an absolute path", line)
 	}
 	if windows {
 		if err := checkWindowsPath(line, dir); err != nil {
-			return "", false, err
+			return "", err
 		}
 	}
 	dir = path.Clean(dir)
 	if dir == "." || dir == ".." || strings.HasPrefix(dir, "../") {
-		return "", false, nil
+		return "", nil
 	}
-	return dir, true, nil
+	return dir, nil
 }
 
 var windowsDrive = regexp.MustCompile(`^[A-Za-z]:/`)

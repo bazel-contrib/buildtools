@@ -202,41 +202,40 @@ func TestCleanIgnoredPath(t *testing.T) {
 	for _, tc := range []struct {
 		line    string
 		windows bool
-		want    string
-		wantOK  bool
+		want    string // empty if the entry is skipped or rejected
 		wantErr bool
 	}{
-		{"./a//b/", false, "a/b", true, false},
-		{`third_party\vendor`, false, `third_party\vendor`, true, false},
-		{`third_party\vendor\`, true, "third_party/vendor", true, false},
-		{`..\sibling`, true, "", false, false},
-		{"../sibling", false, "", false, false},
-		{".", false, "", false, false},
-		{"/abs", false, "", false, true},
-		{`\abs`, true, "", false, true},
-		{`C:\out`, true, "", false, true},
-		{"C:/out", false, "C:/out", true, false},
+		{"./a//b/", false, "a/b", false},
+		{`third_party\vendor`, false, `third_party\vendor`, false},
+		{`third_party\vendor\`, true, "third_party/vendor", false},
+		{`..\sibling`, true, "", false},
+		{"../sibling", false, "", false},
+		{".", false, "", false},
+		{"/abs", false, "", true},
+		{`\abs`, true, "", true},
+		{`C:\out`, true, "", true},
+		{"C:/out", false, "C:/out", false},
 		// Windows rejects some characters and trailing spaces in names.
-		{"lit*eral", true, "", false, true},
-		{"a?b", true, "", false, true},
-		{"a<b", true, "", false, true},
-		{"a>b", true, "", false, true},
-		{"ab:c", true, "", false, true},
-		{"a|b", true, "", false, true},
-		{`a"b`, true, "", false, true},
-		{"a\tb", true, "", false, true},
-		{"dir /sub", true, "", false, true},
+		{"lit*eral", true, "", true},
+		{"a?b", true, "", true},
+		{"a<b", true, "", true},
+		{"a>b", true, "", true},
+		{"ab:c", true, "", true},
+		{"a|b", true, "", true},
+		{`a"b`, true, "", true},
+		{"a\tb", true, "", true},
+		{"dir /sub", true, "", true},
 		// A drive may prefix a relative path.
-		{"C:foo", true, "C:foo", true, false},
-		{"with space/sub", true, "with space/sub", true, false},
-		{"lit*eral", false, "lit*eral", true, false},
-		{"ab:c", false, "ab:c", true, false},
-		{"a\tb", false, "a\tb", true, false},
-		{"dir /sub", false, "dir /sub", true, false},
+		{"C:foo", true, "C:foo", false},
+		{"with space/sub", true, "with space/sub", false},
+		{"lit*eral", false, "lit*eral", false},
+		{"ab:c", false, "ab:c", false},
+		{"a\tb", false, "a\tb", false},
+		{"dir /sub", false, "dir /sub", false},
 	} {
-		got, ok, err := cleanIgnoredPath(tc.line, tc.windows)
-		if got != tc.want || ok != tc.wantOK || (err != nil) != tc.wantErr {
-			t.Errorf("cleanIgnoredPath(%q, %t) = %q, %t, %v; want %q, %t, error %t", tc.line, tc.windows, got, ok, err, tc.want, tc.wantOK, tc.wantErr)
+		got, err := cleanIgnoredPath(tc.line, tc.windows)
+		if got != tc.want || (err != nil) != tc.wantErr {
+			t.Errorf("cleanIgnoredPath(%q, %t) = %q, %v; want %q, error %t", tc.line, tc.windows, got, err, tc.want, tc.wantErr)
 		}
 	}
 }
