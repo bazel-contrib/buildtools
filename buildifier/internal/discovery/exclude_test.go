@@ -121,7 +121,7 @@ func TestExcluderRejectsInvalidPatterns(t *testing.T) {
 func TestExcluderRespectsBazelignoreAndIgnoreDirectories(t *testing.T) {
 	root := t.TempDir()
 	writeFiles(t, root, map[string]string{
-		".bazelignore": "# comment\n\nignored\n./pkg//discard/.././dotted/\nlit*eral\nlit[?]\\*\n../sibling\n/abs/out\n..\n",
+		".bazelignore": "# comment\n\nignored\n./pkg//discard/.././dotted/\nlit*eral\nlit[?]\\*\n../sibling\n..\n",
 		"REPO.bazel":   "ignore_directories([\"**/node_modules\", \"vendor/*\", \"web/[id]\"])\n",
 	})
 
@@ -140,7 +140,6 @@ func TestExcluderRespectsBazelignoreAndIgnoreDirectories(t *testing.T) {
 			{"pkg/dotted", true, respect},
 			// Entries outside the workspace are skipped.
 			{"sibling", true, false},
-			{"abs/out", true, false},
 			// .bazelignore entries are literal paths.
 			{"lit*eral", true, respect},
 			{"litteral", true, false},
@@ -164,23 +163,37 @@ func TestExcluderRespectsBazelignoreAndIgnoreDirectories(t *testing.T) {
 
 func TestCleanIgnoredPath(t *testing.T) {
 	for _, tc := range []struct {
-		line       string
-		backslash  bool
-		want       string
-		wantIgnore bool
+		line    string
+		windows bool
+		want    string
+		wantOK  bool
+		wantErr bool
 	}{
-		{"./a//b/", false, "a/b", true},
-		{`third_party\vendor`, false, `third_party\vendor`, true},
-		{`third_party\vendor\`, true, "third_party/vendor", true},
-		{`..\sibling`, true, "", false},
-		{"../sibling", false, "", false},
-		{"/abs", false, "", false},
-		{".", false, "", false},
+		{"./a//b/", false, "a/b", true, false},
+		{`third_party\vendor`, false, `third_party\vendor`, true, false},
+		{`third_party\vendor\`, true, "third_party/vendor", true, false},
+		{`..\sibling`, true, "", false, false},
+		{"../sibling", false, "", false, false},
+		{".", false, "", false, false},
+		{"/abs", false, "", false, true},
+		{`\abs`, true, "", false, true},
+		{`C:\out`, true, "", false, true},
+		{"C:/out", false, "C:/out", true, false},
 	} {
-		got, ok := cleanIgnoredPath(tc.line, tc.backslash)
-		if got != tc.want || ok != tc.wantIgnore {
-			t.Errorf("cleanIgnoredPath(%q, %t) = %q, %t; want %q, %t", tc.line, tc.backslash, got, ok, tc.want, tc.wantIgnore)
+		got, ok, err := cleanIgnoredPath(tc.line, tc.windows)
+		if got != tc.want || ok != tc.wantOK || (err != nil) != tc.wantErr {
+			t.Errorf("cleanIgnoredPath(%q, %t) = %q, %t, %v; want %q, %t, error %t", tc.line, tc.windows, got, ok, err, tc.want, tc.wantOK, tc.wantErr)
 		}
+	}
+}
+
+func TestAbsoluteBazelignoreEntryIsAnError(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{".bazelignore": "vendor\n/abs/out\n"})
+	_, err := newExcluder(root, nil, true)
+	want := filepath.Join(root, ".bazelignore") + `: "/abs/out" cannot be an absolute path`
+	if err == nil || err.Error() != want {
+		t.Errorf("newExcluder returned %v, want %s", err, want)
 	}
 }
 

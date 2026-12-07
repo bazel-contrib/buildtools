@@ -434,6 +434,19 @@ diff -u test_dir/.buildifier.example.json golden/.buildifier.example.json
   diff -u nested_ws/e2e/defs.bzl golden/excluded.bzl
 )
 
+# Like Bazel, reject an absolute .bazelignore entry before formatting anything.
+(
+  mkdir -p absolute_ignore
+  touch absolute_ignore/MODULE.bazel
+  echo /abs > absolute_ignore/.bazelignore
+  cp golden/excluded.bzl absolute_ignore/defs.bzl
+  ret=0
+  "$buildifier" -r -respect_ignores absolute_ignore 2> stderr || ret=$?
+  [[ $ret -eq 3 ]] || die "Absolute .bazelignore entry: expected exit 3, got $ret"
+  grep -Fq 'cannot be an absolute path' stderr || die "Missing .bazelignore diagnostic"
+  diff -u absolute_ignore/defs.bzl golden/excluded.bzl
+)
+
 # An invalid exclude pattern is reported even without -r.
 (
   ret=0

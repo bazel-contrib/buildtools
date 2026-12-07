@@ -23,6 +23,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 
@@ -199,26 +200,36 @@ func readBazelignore(filename string) ([]string, error) {
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
-		if dir, ok := cleanIgnoredPath(line, runtime.GOOS == "windows"); ok {
+		dir, ok, err := cleanIgnoredPath(line, runtime.GOOS == "windows")
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", filename, err)
+		}
+		if ok {
 			dirs = append(dirs, dir)
 		}
 	}
 	return dirs, scanner.Err()
 }
 
-// cleanIgnoredPath normalizes a .bazelignore entry. Like Bazel, it skips
-// entries that cannot name a directory below the workspace root instead of
-// rejecting them. On Windows, Bazel also accepts backslashes as separators.
-func cleanIgnoredPath(line string, backslashSeparators bool) (string, bool) {
-	if backslashSeparators {
-		line = strings.ReplaceAll(line, `\`, "/")
+// cleanIgnoredPath normalizes a .bazelignore entry. Like Bazel, it rejects
+// absolute paths and skips entries that lead out of the workspace. On Windows,
+// Bazel also accepts backslashes as separators.
+func cleanIgnoredPath(line string, windows bool) (string, bool, error) {
+	dir := line
+	if windows {
+		dir = strings.ReplaceAll(dir, `\`, "/")
 	}
-	dir := path.Clean(line)
-	if dir == "." || dir == ".." || strings.HasPrefix(dir, "/") || strings.HasPrefix(dir, "../") {
-		return "", false
+	if strings.HasPrefix(dir, "/") || windows && windowsDrive.MatchString(dir) {
+		return "", false, fmt.Errorf("%q cannot be an absolute path", line)
 	}
-	return dir, true
+	dir = path.Clean(dir)
+	if dir == "." || dir == ".." || strings.HasPrefix(dir, "../") {
+		return "", false, nil
+	}
+	return dir, true, nil
 }
+
+var windowsDrive = regexp.MustCompile(`^[A-Za-z]:/`)
 
 // readIgnoreDirectories returns the patterns passed to ignore_directories() in
 // a REPO.bazel file, if any.
