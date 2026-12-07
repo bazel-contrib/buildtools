@@ -41,7 +41,8 @@ relative to the root of the workspace that contains each argument and use forwar
 slashes on every platform. A pattern matching a directory excludes everything
 below it, and a pattern ending in `/` matches directories only. Exclusions do
 not depend on where the search starts: they also apply to arguments inside an
-excluded directory and to files named explicitly.
+excluded directory and to files named explicitly. Buildifier prints a warning
+for each argument it skips this way.
 
 ```bash
 buildifier -r -exclude='third_party/**/vendor' -exclude='**/node_modules' .

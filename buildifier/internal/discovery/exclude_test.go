@@ -17,6 +17,7 @@ limitations under the License.
 package discovery
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -47,6 +48,16 @@ func skipInsideWorkspace(t *testing.T, dir string) {
 	if root, _ := wspace.FindWorkspaceRoot(dir); root != "" {
 		t.Skipf("%s is inside the workspace %s", dir, root)
 	}
+}
+
+// captureWarnings collects the warnings printed during the test.
+func captureWarnings(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	previous := warnings
+	buffer := &bytes.Buffer{}
+	warnings = buffer
+	t.Cleanup(func() { warnings = previous })
+	return buffer
 }
 
 func TestExcluderMatchesGlobSyntax(t *testing.T) {
@@ -238,9 +249,13 @@ func TestExpandDirectoriesExcludes(t *testing.T) {
 	}
 	t.Chdir(root)
 
+	output := captureWarnings(t)
 	files, err := ExpandDirectories([]string{"."}, []string{"excluded", "**/skip.sky", "unreadable"}, true)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if output.Len() != 0 {
+		t.Errorf("exclusions met during the walk printed %q", output)
 	}
 	want := []string{"BUILD", "MODULE.bazel", filepath.Join("included", "defs.bzl"), filepath.Join("other", "keep.star")}
 	if !reflect.DeepEqual(files, want) {
@@ -289,14 +304,37 @@ func TestExcludedSubtreeAtDifferentStartingPaths(t *testing.T) {
 	} {
 		t.Run(tc.wd+"/"+tc.arg, func(t *testing.T) {
 			t.Chdir(filepath.Join(root, filepath.FromSlash(tc.wd)))
-			files, err := ExpandDirectories([]string{filepath.FromSlash(tc.arg)}, []string{"pkg/generated", "pkg/keep.bzl"}, true)
+			output := captureWarnings(t)
+			arg := filepath.FromSlash(tc.arg)
+			files, err := ExpandDirectories([]string{arg}, []string{"pkg/generated", "pkg/keep.bzl"}, true)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if len(files) != 0 {
 				t.Errorf("discovered excluded files %q", files)
 			}
+			if want := "buildifier: warning: skipping excluded path " + arg + "\n"; output.String() != want {
+				t.Errorf("warnings = %q, want %q", output, want)
+			}
 		})
+	}
+}
+
+func TestNoWarningWithoutExclusions(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{
+		"MODULE.bazel": "",
+		".bazelignore": "vendor\n",
+		"vendor/BUILD": "",
+	})
+	t.Chdir(root)
+	output := captureWarnings(t)
+	files, err := ExpandDirectories([]string{"vendor"}, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{filepath.Join("vendor", "BUILD")}; !reflect.DeepEqual(files, want) || output.Len() != 0 {
+		t.Errorf("ExpandDirectories() = %q with warnings %q, want %q without warnings", files, output, want)
 	}
 }
 

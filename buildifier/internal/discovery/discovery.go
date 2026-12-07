@@ -18,6 +18,8 @@ limitations under the License.
 package discovery
 
 import (
+	"fmt"
+	"io"
 	"os"
 	"path"
 	"path/filepath"
@@ -59,6 +61,7 @@ func ExpandDirectories(args []string, patterns []string, respectIgnores bool) ([
 				return []string{}, err
 			}
 			if excluded(scopes, info.IsDir()) {
+				fmt.Fprintf(warnings, "buildifier: warning: skipping excluded path %s\n", arg)
 				continue
 			}
 		}
@@ -85,6 +88,9 @@ func ExpandDirectories(args []string, patterns []string, respectIgnores bool) ([
 	}
 	return files, nil
 }
+
+// warnings receives a message for each argument that is skipped.
+var warnings io.Writer = os.Stderr
 
 // discoverer caches the exclusions of each workspace it meets.
 type discoverer struct {

@@ -403,7 +403,10 @@ diff -u test_dir/.buildifier.example.json golden/.buildifier.example.json
 (
   cd test_dir
   echo excluded > .bazelignore
-  "$buildifier" -r -respect_ignores excluded
+  "$buildifier" -r -respect_ignores excluded 2> ../stderr
+  grep -Fxq 'buildifier: warning: skipping excluded path excluded' ../stderr || die "Missing warning for an excluded directory"
+  "$buildifier" -r -respect_ignores excluded/nested/excluded.bzl 2> ../stderr
+  grep -Fxq 'buildifier: warning: skipping excluded path excluded/nested/excluded.bzl' ../stderr || die "Missing warning for an excluded file"
   diff -u excluded/nested/excluded.bzl ../golden/excluded.bzl
   "$buildifier" -r excluded
   diff -u excluded/nested/excluded.bzl ../golden/test.bzl.golden
