@@ -249,6 +249,18 @@ func TestExpandDirectoriesRespectsBazelignore(t *testing.T) {
 			name:               "explicitly passed ignored directory",
 			args:               []string{filepath.Join(tmp, "ignored")},
 			respectBazelignore: true,
+			want:               []string{},
+		},
+		{
+			name:               "directory inside an ignored directory",
+			args:               []string{filepath.Join(tmp, "ignored", "sub")},
+			respectBazelignore: true,
+			want:               []string{},
+		},
+		{
+			name:               "explicitly passed ignored directory without bazelignore",
+			args:               []string{filepath.Join(tmp, "ignored")},
+			respectBazelignore: false,
 			want: []string{
 				"ignored/BUILD",
 				"ignored/sub/BUILD",

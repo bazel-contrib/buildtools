@@ -50,9 +50,9 @@ func skip(info os.FileInfo) bool {
 
 // ExpandDirectories takes a list of file/directory names and returns a list with file names
 // by traversing each directory recursively and searching for relevant Starlark files.
-// If respectBazelignore is true, subdirectories ignored by Bazel (via .bazelignore or
-// ignore_directories() in REPO.bazel) are skipped, unless the directory passed explicitly
-// is itself ignored.
+// If respectBazelignore is true, directories ignored by Bazel (via .bazelignore or
+// ignore_directories() in REPO.bazel) are skipped, including directories passed
+// explicitly. Files passed explicitly are always returned.
 func ExpandDirectories(args *[]string, respectBazelignore bool) ([]string, error) {
 	files := []string{}
 	ignoreRulesByRoot := make(map[string]*wspace.IgnoreRules)
@@ -74,10 +74,6 @@ func ExpandDirectories(args *[]string, respectBazelignore bool) ([]string, error
 				return []string{}, err
 			}
 		}
-		if abs, err := filepath.Abs(arg); err == nil && ignoreRules.IsIgnoredPath(root, abs) {
-			// The directory was requested explicitly, so don't skip anything inside it.
-			ignoreRules = nil
-		}
 
 		err = filepath.Walk(arg, func(path string, info os.FileInfo, err error) error {
 			if err != nil {
@@ -86,9 +82,12 @@ func ExpandDirectories(args *[]string, respectBazelignore bool) ([]string, error
 			if skip(info) {
 				return filepath.SkipDir
 			}
-			if info.IsDir() && ignoreRules != nil && path != arg {
+			if info.IsDir() && ignoreRules != nil {
 				abs, err := filepath.Abs(path)
 				if err == nil && ignoreRules.IsIgnoredPath(root, abs) {
+					if path == arg {
+						fmt.Fprintf(os.Stderr, "buildifier: warning: skipping %s because it is ignored by Bazel\n", arg)
+					}
 					return filepath.SkipDir
 				}
 			}
