@@ -60,13 +60,13 @@ type Options struct {
 	IsPrintingJSON       bool      // output serialized devtools.buildozer.Output json instead of human-readable strings
 	OutWriter            io.Writer // where to write normal output (`os.Stdout` will be used if not specified)
 	ErrWriter            io.Writer // where to write error output (`os.Stderr` will be used if not specified)
-	RespectBazelignore   bool      // whether to skip directories ignored by .bazelignore or REPO.bazel ignore_directories (set by -respect_ignores)
+	RespectIgnores       bool      // whether to skip directories ignored by .bazelignore or REPO.bazel ignore_directories
 	DisableSymlinkSafety bool      // whether to disable symlink safety checks
 }
 
 // NewOpts returns a new Options struct with some defaults set.
 func NewOpts() *Options {
-	return &Options{NumIO: 200, PreferEOLComments: true, RespectBazelignore: true}
+	return &Options{NumIO: 200, PreferEOLComments: true, RespectIgnores: true}
 }
 
 // Usage is a user-overridden func to print the program usage.
@@ -1537,7 +1537,7 @@ func appendCommands(opts *Options, commandMap map[string][]commandsForTarget, ar
 		if label := labels.Parse(target); label.Package == stdinPackageName {
 			buildFiles = []string{stdinPackageName}
 		} else {
-			buildFiles, err = targetExpressionToBuildFiles(opts.RootDir, target, opts.RespectBazelignore, opts.ErrWriter)
+			buildFiles, err = targetExpressionToBuildFiles(opts.RootDir, target, opts.RespectIgnores, opts.ErrWriter)
 			if err != nil {
 				return err
 			}
