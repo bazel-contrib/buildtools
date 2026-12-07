@@ -35,16 +35,20 @@ import (
 // Patterns are relative to the workspace root, so that they mean the same
 // thing wherever buildifier runs and wherever they are configured, e.g. in
 // .buildifier.json. A pattern matching a directory excludes all of its
-// contents, and a pattern matching a file excludes that file.
+// contents. Only explicit -exclude patterns can exclude individual files.
 type Excluder struct {
-	// patterns holds each pattern split into its path segments.
-	patterns [][]string
+	patterns []excludePattern
+}
+
+type excludePattern struct {
+	segments []string
+	dirsOnly bool
 }
 
 func newExcluder(root string, patterns []string, respectIgnores bool) (*Excluder, error) {
 	e := &Excluder{}
 	for _, pattern := range patterns {
-		if err := e.add(pattern); err != nil {
+		if err := e.add(pattern, false); err != nil {
 			return nil, fmt.Errorf("invalid exclude pattern %q: %w", pattern, err)
 		}
 	}
@@ -56,7 +60,7 @@ func newExcluder(root string, patterns []string, respectIgnores bool) (*Excluder
 		return nil, err
 	}
 	for _, dir := range ignored {
-		if err := e.add(escapeGlob(dir)); err != nil {
+		if err := e.add(escapeGlob(dir), true); err != nil {
 			return nil, fmt.Errorf("invalid .bazelignore entry %q: %w", dir, err)
 		}
 	}
@@ -65,14 +69,14 @@ func newExcluder(root string, patterns []string, respectIgnores bool) (*Excluder
 		return nil, err
 	}
 	for _, pattern := range ignored {
-		if err := e.add(pattern); err != nil {
+		if err := e.add(pattern, true); err != nil {
 			return nil, fmt.Errorf("invalid ignore_directories() pattern %q in REPO.bazel: %w", pattern, err)
 		}
 	}
 	return e, nil
 }
 
-func (e *Excluder) add(pattern string) error {
+func (e *Excluder) add(pattern string, dirsOnly bool) error {
 	if pattern == "" {
 		return errors.New("empty pattern")
 	}
@@ -91,7 +95,7 @@ func (e *Excluder) add(pattern string) error {
 			return err
 		}
 	}
-	e.patterns = append(e.patterns, segments)
+	e.patterns = append(e.patterns, excludePattern{segments: segments, dirsOnly: dirsOnly})
 	return nil
 }
 
@@ -113,7 +117,7 @@ func (e *Excluder) Excluded(rel string, isDir bool) bool {
 func (e *Excluder) matches(rel string, isDir bool) bool {
 	segments := strings.Split(rel, "/")
 	for _, pattern := range e.patterns {
-		if matchSegments(pattern, segments) {
+		if (!pattern.dirsOnly || isDir) && matchSegments(pattern.segments, segments) {
 			return true
 		}
 	}
@@ -169,11 +173,8 @@ func readBazelignore(filename string) ([]string, error) {
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
-		for strings.HasPrefix(line, "./") {
-			line = strings.TrimPrefix(line, "./")
-		}
-		if line = strings.TrimSuffix(line, "/"); line != "" {
-			dirs = append(dirs, line)
+		if dir := path.Clean(line); dir != "." {
+			dirs = append(dirs, dir)
 		}
 	}
 	return dirs, scanner.Err()

@@ -97,29 +97,35 @@ func TestExcluderRejectsInvalidPatterns(t *testing.T) {
 func TestExcluderRespectsBazelignoreAndIgnoreDirectories(t *testing.T) {
 	root := t.TempDir()
 	writeFiles(t, root, map[string]string{
-		".bazelignore": "# comment\n\nignored\n./dotted/\nlit*eral\n",
-		"REPO.bazel":   "ignore_directories([\"**/node_modules\"])\n",
+		".bazelignore": "# comment\n\nignored\n./pkg//discard/.././dotted/\nlit*eral\n",
+		"REPO.bazel":   "ignore_directories([\"**/node_modules\", \"vendor/*\"])\n",
 	})
 
 	for _, respect := range []bool{true, false} {
-		e, err := newExcluder(root, nil, respect)
+		e, err := newExcluder(root, []string{"vendor/*.bzl"}, respect)
 		if err != nil {
 			t.Fatal(err)
 		}
 		for _, tc := range []struct {
-			path string
-			want bool
+			path  string
+			isDir bool
+			want  bool
 		}{
-			{"ignored", respect},
-			{"dotted", respect},
-			{"lit*eral", respect},
+			{"ignored", true, respect},
+			{"ignored", false, false},
+			{"pkg/dotted", true, respect},
+			{"lit*eral", true, respect},
 			// .bazelignore entries are literal paths, not globs.
-			{"litteral", false},
-			{"pkg/node_modules", respect},
-			{"pkg/ignored", false},
+			{"litteral", true, false},
+			{"pkg/node_modules", true, respect},
+			{"pkg/ignored", true, false},
+			{"vendor/pkg", true, respect},
+			{"vendor/pkg/BUILD", false, respect},
+			{"vendor/BUILD.bazel", false, false},
+			{"vendor/defs.bzl", false, true},
 		} {
-			if got := e.Excluded(tc.path, true); got != tc.want {
-				t.Errorf("respect=%t, path %q: excluded = %t, want %t", respect, tc.path, got, tc.want)
+			if got := e.Excluded(tc.path, tc.isDir); got != tc.want {
+				t.Errorf("respect=%t, path %q, isDir=%t: excluded = %t, want %t", respect, tc.path, tc.isDir, got, tc.want)
 			}
 		}
 	}
