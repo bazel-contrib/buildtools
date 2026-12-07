@@ -355,6 +355,45 @@ attr.baz("baz", cfg = "data")
 	}
 }
 
+func TestSuggestions_Load(t *testing.T) {
+	contents := `load("@aaa//:defs.bzl", "foo")
+
+foo()
+
+cc_library(name = "x")
+`
+	f, err := build.ParseBuild("BUILD", []byte(contents))
+	if err != nil {
+		t.Fatalf("Parse error: %v", err)
+	}
+
+	findings := FileWarnings(f, []string{"native-cc-library"}, nil, ModeSuggest, testFileReader)
+	want := []Replacement{
+		{
+			Start: 31,
+			End:   31,
+			Content: `load("@rules_cc//cc:cc_library.bzl", "cc_library")
+`,
+		},
+	}
+
+	if len(findings) != len(want) {
+		t.Errorf("Expected %d findings, got %d", len(want), len(findings))
+	}
+
+	for i, f := range findings {
+		w := want[i]
+		if f.Replacement == nil {
+			t.Errorf("No replacement for finding %d", i)
+		}
+		g := *f.Replacement
+		g.Description = "" // don’t care
+		if g != w {
+			t.Errorf("Wrong replacement #%d, want %+v, got %+v", i, w, g)
+		}
+	}
+}
+
 func TestDisabledWarning(t *testing.T) {
 	contents := `foo()
 
