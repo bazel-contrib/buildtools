@@ -447,6 +447,17 @@ diff -u test_dir/.buildifier.example.json golden/.buildifier.example.json
   diff -u absolute_ignore/defs.bzl golden/excluded.bzl
 )
 
+# As in Bazel's glob(), a leading dot must be matched explicitly.
+(
+  mkdir -p dot_rule
+  touch dot_rule/MODULE.bazel
+  cp golden/excluded.bzl dot_rule/.hidden.bzl
+  "$buildifier" -r -exclude='.*.bzl' dot_rule
+  diff -u dot_rule/.hidden.bzl golden/excluded.bzl
+  "$buildifier" -r -exclude='*.bzl' dot_rule
+  diff -u dot_rule/.hidden.bzl golden/test.bzl.golden
+)
+
 # An invalid exclude pattern is reported even without -r.
 (
   ret=0

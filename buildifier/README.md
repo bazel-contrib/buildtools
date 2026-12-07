@@ -34,7 +34,9 @@ buildifier -r path/to/dir
 
 Paths can be excluded from recursive discovery with repeatable `-exclude`
 patterns. Patterns use the syntax of Bazel's `glob()`: `*` and `?` match within a
-single path segment and `**` matches any number of segments. Patterns are
+single path segment and `**` matches any number of segments. A name starting
+with `.` is only matched by a segment that also starts with `.`, or by a bare
+`*` or `**`. Patterns are
 relative to the root of the workspace that contains each argument and use forward
 slashes on every platform. A pattern matching a directory excludes everything
 below it, and a pattern ending in `/` matches directories only. Exclusions do

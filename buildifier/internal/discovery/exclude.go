@@ -34,6 +34,8 @@ import (
 //
 // Patterns use the syntax of Bazel's glob(): '*' and '?' match within a single
 // path segment, and '**' as a whole segment matches any number of segments.
+// A name starting with '.' only matches a segment that also starts with '.',
+// or a bare '*' or '**'.
 // Patterns are relative to the workspace root, so that they mean the same
 // thing wherever buildifier runs and wherever they are configured, e.g. in
 // .buildifier.json. A pattern matching a directory excludes all of its
@@ -157,7 +159,7 @@ func matchSegments(pattern, segments []string) bool {
 				afterGlobstar, globstarEnd = patternPos, pathPos
 				continue
 			}
-			if matched, _ := path.Match(pattern[patternPos], segments[pathPos]); matched {
+			if matchSegment(pattern[patternPos], segments[pathPos]) {
 				patternPos++
 				pathPos++
 				continue
@@ -173,6 +175,19 @@ func matchSegments(pattern, segments []string) bool {
 		patternPos++
 	}
 	return patternPos == len(pattern)
+}
+
+// matchSegment matches one path segment. As in Bazel's glob(), a leading dot
+// in the name must be matched explicitly, except by a bare "*".
+func matchSegment(pattern, name string) bool {
+	if pattern == "*" {
+		return true
+	}
+	if strings.HasPrefix(name, ".") && !strings.HasPrefix(pattern, ".") {
+		return false
+	}
+	matched, _ := path.Match(pattern, name)
+	return matched
 }
 
 // path.Match also interprets character classes and backslash escapes. Bazel

@@ -86,6 +86,14 @@ func TestExcluderMatchesGlobSyntax(t *testing.T) {
 		{`pkg/back\`, `pkg/back\`, true},
 		{"?.bzl", "a.bzl", true},
 		{"?.bzl", "ab.bzl", false},
+		// A leading dot must be matched explicitly, except by a bare wildcard.
+		{"*", ".cache", true},
+		{".*", ".cache", true},
+		{"*cache", ".cache", false},
+		{"?cache", ".cache", false},
+		{"**/out", ".hidden/out", true},
+		{"**/*_out", "pkg/.x_out", false},
+		{"**/.*_out", "pkg/.x_out", true},
 	} {
 		e, err := newExcluder(root, []string{tc.pattern}, false)
 		if err != nil {
@@ -121,8 +129,8 @@ func TestExcluderRejectsInvalidPatterns(t *testing.T) {
 func TestExcluderRespectsBazelignoreAndIgnoreDirectories(t *testing.T) {
 	root := t.TempDir()
 	writeFiles(t, root, map[string]string{
-		".bazelignore": "# comment\n\nignored\n./pkg//discard/.././dotted/\nlit*eral\nlit[?]\\*\n../sibling\n..\n",
-		"REPO.bazel":   "ignore_directories([\"**/node_modules\", \"vendor/*\", \"web/[id]\"])\n",
+		".bazelignore": "# comment\n\nignored\n./pkg//discard/.././dotted/\nlit*eral\nlit[?]\\*\n../sibling\n..\n.cache\n",
+		"REPO.bazel":   "ignore_directories([\"**/node_modules\", \"vendor/*\", \"web/[id]\", \"*_out\"])\n",
 	})
 
 	for _, respect := range []bool{true, false} {
@@ -140,6 +148,9 @@ func TestExcluderRespectsBazelignoreAndIgnoreDirectories(t *testing.T) {
 			{"pkg/dotted", true, respect},
 			// Entries outside the workspace are skipped.
 			{"sibling", true, false},
+			{".cache", true, respect},
+			{"x_out", true, respect},
+			{".x_out", true, false},
 			// .bazelignore entries are literal paths.
 			{"lit*eral", true, respect},
 			{"litteral", true, false},
