@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-package utils
+package discovery
 
 import (
 	"os"
@@ -149,12 +149,7 @@ func TestExpandDirectoriesExcludes(t *testing.T) {
 	}
 	t.Chdir(root)
 
-	excluder, err := NewExcluder([]string{"excluded", "**/skip.sky", "unreadable"}, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	args := []string{"."}
-	files, err := ExpandDirectories(&args, excluder)
+	files, err := ExpandDirectories([]string{"."}, []string{"excluded", "**/skip.sky", "unreadable"}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,12 +168,7 @@ func TestExpandDirectoriesExcludesRelativeToTheWorkspaceRoot(t *testing.T) {
 	})
 	t.Chdir(filepath.Join(root, "pkg"))
 
-	excluder, err := NewExcluder([]string{"pkg/excluded"}, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	args := []string{"."}
-	files, err := ExpandDirectories(&args, excluder)
+	files, err := ExpandDirectories([]string{"."}, []string{"pkg/excluded"}, true)
 	if err != nil {
 		t.Fatal(err)
 	}

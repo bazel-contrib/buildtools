@@ -1,0 +1,30 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "discovery",
+    srcs = [
+        "discovery.go",
+        "exclude.go",
+    ],
+    importpath = "github.com/bazel-contrib/buildtools/v10/buildifier/internal/discovery",
+    visibility = ["//buildifier:__subpackages__"],
+    deps = [
+        "//build",
+        "//wspace",
+    ],
+)
+
+go_test(
+    name = "discovery_test",
+    srcs = [
+        "discovery_test.go",
+        "exclude_test.go",
+    ],
+    embed = [":discovery"],
+)
+
+alias(
+    name = "go_default_library",
+    actual = ":discovery",
+    visibility = ["//buildifier:__subpackages__"],
+)

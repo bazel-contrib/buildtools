@@ -28,6 +28,7 @@ import (
 
 	"github.com/bazel-contrib/buildtools/v10/build"
 	"github.com/bazel-contrib/buildtools/v10/buildifier/config"
+	"github.com/bazel-contrib/buildtools/v10/buildifier/internal/discovery"
 	"github.com/bazel-contrib/buildtools/v10/buildifier/utils"
 	"github.com/bazel-contrib/buildtools/v10/differ"
 	"github.com/bazel-contrib/buildtools/v10/file"
@@ -191,12 +192,8 @@ func (b *buildifier) run(args []string) int {
 	} else {
 		files := args
 		if b.config.Recursive {
-			excluder, err := utils.NewExcluder(b.config.Exclude, b.config.RespectIgnores)
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "buildifier: %v\n", err)
-				return 3
-			}
-			files, err = utils.ExpandDirectories(&args, excluder)
+			var err error
+			files, err = discovery.ExpandDirectories(args, b.config.Exclude, b.config.RespectIgnores)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "buildifier: %v\n", err)
 				return 3
