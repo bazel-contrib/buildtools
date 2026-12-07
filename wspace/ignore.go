@@ -145,15 +145,42 @@ func readIgnoreDirectories(filename string) ([]string, []string, error) {
 				continue
 			}
 			for _, elem := range list.List {
-				if str, ok := elem.(*build.StringExpr); ok {
-					globs = append(globs, str.Value)
-				} else {
+				str, ok := elem.(*build.StringExpr)
+				if !ok {
 					warn(elem, "ignore_directories() entry is not a string literal and cannot be evaluated; directories it matches will not be skipped")
+				} else if msg := checkGlob(str.Value); msg != "" {
+					warn(elem, "invalid ignore_directories() pattern %q: %s; directories it matches will not be skipped", str.Value, msg)
+				} else {
+					globs = append(globs, str.Value)
 				}
 			}
 		}
 	}
 	return globs, warnings, nil
+}
+
+// checkGlob returns a description of the problem with the glob pattern, or ""
+// if it is valid. Like Bazel's glob(), it rejects patterns that are empty or
+// absolute, that have empty, "." or ".." segments, or that use "**" within a
+// segment, rather than cleaning them.
+func checkGlob(pattern string) string {
+	if pattern == "" {
+		return "pattern cannot be empty"
+	}
+	if strings.HasPrefix(pattern, "/") {
+		return "pattern cannot be absolute"
+	}
+	for _, segment := range strings.Split(pattern, "/") {
+		switch {
+		case segment == "":
+			return "empty segment not permitted"
+		case segment == "." || segment == "..":
+			return fmt.Sprintf("segment %q not permitted", segment)
+		case segment != "**" && strings.Contains(segment, "**"):
+			return "recursive wildcard must be its own segment"
+		}
+	}
+	return ""
 }
 
 // IsIgnored returns true if the slash-separated, repository-relative path rel
@@ -199,7 +226,7 @@ func (r *IgnoreRules) IsIgnoredPath(root, p string) bool {
 // matchesPrefix reports whether glob pattern segments match a non-empty
 // leading part of the path segments, following the semantics of Bazel's glob():
 // "**" matches zero or more segments, and other pattern segments may contain "*"
-// and "?" wildcards. Results are memoized so that patterns with several "**"
+// and "?" wildcards; all other characters match themselves. Results are memoized so that patterns with several "**"
 // segments take time proportional to len(patterns) * len(segments).
 func matchesPrefix(patterns, segments []string) bool {
 	const (
@@ -225,8 +252,7 @@ func matchesPrefix(patterns, segments []string) bool {
 		case patterns[pi] == "**":
 			ok = match(pi+1, si) || (si < len(segments) && match(pi, si+1))
 		case si < len(segments):
-			segmentOK, err := path.Match(patterns[pi], segments[si])
-			ok = err == nil && segmentOK && match(pi+1, si+1)
+			ok = matchSegment(patterns[pi], segments[si]) && match(pi+1, si+1)
 		}
 		if ok {
 			*state = matched
@@ -236,4 +262,36 @@ func matchesPrefix(patterns, segments []string) bool {
 		return ok
 	}
 	return match(0, 0)
+}
+
+// matchSegment reports whether name matches the pattern, in which "*" matches
+// any sequence of characters and "?" matches any single character. Unlike
+// path.Match, it gives no special meaning to "[" or "\", because Bazel's
+// glob() doesn't either.
+func matchSegment(pattern, name string) bool {
+	p, n := []rune(pattern), []rune(name)
+	// After a "*", starP is the pattern position following it and starN is
+	// the position in name up to which the "*" is assumed to match.
+	starP, starN := -1, 0
+	pi, ni := 0, 0
+	for ni < len(n) {
+		switch {
+		case pi < len(p) && p[pi] == '*':
+			pi++
+			starP, starN = pi, ni
+		case pi < len(p) && (p[pi] == '?' || p[pi] == n[ni]):
+			pi++
+			ni++
+		case starP >= 0:
+			// Let the last "*" match one more character and retry.
+			starN++
+			pi, ni = starP, starN
+		default:
+			return false
+		}
+	}
+	for pi < len(p) && p[pi] == '*' {
+		pi++
+	}
+	return pi == len(p)
 }
