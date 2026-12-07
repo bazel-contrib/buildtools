@@ -125,21 +125,33 @@ func (e *Excluder) matches(rel string, isDir bool) bool {
 }
 
 func matchSegments(pattern, segments []string) bool {
-	if len(pattern) == 0 {
-		return len(segments) == 0
+	var patternPos, pathPos int
+	// First let ** match nothing. If a later segment mismatches, let the
+	// most recent ** consume one more segment and retry its suffix.
+	afterGlobstar, globstarEnd := -1, 0
+	for pathPos < len(segments) {
+		if patternPos < len(pattern) {
+			if pattern[patternPos] == "**" {
+				patternPos++
+				afterGlobstar, globstarEnd = patternPos, pathPos
+				continue
+			}
+			if matched, _ := path.Match(pattern[patternPos], segments[pathPos]); matched {
+				patternPos++
+				pathPos++
+				continue
+			}
+		}
+		if afterGlobstar == -1 {
+			return false
+		}
+		globstarEnd++
+		patternPos, pathPos = afterGlobstar, globstarEnd
 	}
-	if pattern[0] == "**" {
-		return matchSegments(pattern[1:], segments) ||
-			(len(segments) > 0 && matchSegments(pattern, segments[1:]))
+	for patternPos < len(pattern) && pattern[patternPos] == "**" {
+		patternPos++
 	}
-	if len(segments) == 0 {
-		return false
-	}
-	// Patterns are validated when added, so there is no error to handle.
-	if matched, _ := path.Match(pattern[0], segments[0]); !matched {
-		return false
-	}
-	return matchSegments(pattern[1:], segments[1:])
+	return patternPos == len(pattern)
 }
 
 // escapeGlob escapes the glob metacharacters of a literal path.
