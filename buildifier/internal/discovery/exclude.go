@@ -57,22 +57,24 @@ func newExcluder(root string, patterns []string, respectIgnores bool) (*Excluder
 	if !respectIgnores {
 		return e, nil
 	}
-	ignored, err := readBazelignore(filepath.Join(root, ".bazelignore"))
+	bazelignore := filepath.Join(root, ".bazelignore")
+	ignored, err := readBazelignore(bazelignore)
 	if err != nil {
 		return nil, err
 	}
 	for _, dir := range ignored {
 		if err := e.add(literalPathEscaper.Replace(dir), true); err != nil {
-			return nil, fmt.Errorf("invalid .bazelignore entry %q: %w", dir, err)
+			return nil, fmt.Errorf("%s: invalid entry %q: %w", bazelignore, dir, err)
 		}
 	}
-	ignored, err = readIgnoreDirectories(filepath.Join(root, "REPO.bazel"))
+	repoFile := filepath.Join(root, "REPO.bazel")
+	ignored, err = readIgnoreDirectories(repoFile)
 	if err != nil {
 		return nil, err
 	}
 	for _, pattern := range ignored {
 		if err := e.add(bazelGlobEscaper.Replace(pattern), true); err != nil {
-			return nil, fmt.Errorf("invalid ignore_directories() pattern %q in REPO.bazel: %w", pattern, err)
+			return nil, fmt.Errorf("%s: invalid ignore_directories() pattern %q: %w", repoFile, pattern, err)
 		}
 	}
 	return e, nil
