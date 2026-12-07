@@ -195,6 +195,8 @@ func TestExpandDirectoriesSymlinks(t *testing.T) {
 		t.Errorf("ExpandDirectories() = %q, want %q", files, want)
 	}
 
+	// The pattern below is relative to root only outside a workspace.
+	skipInsideWorkspace(t, root)
 	args := []string{"dangling.bzl", "file.bzl"}
 	files, err = ExpandDirectories(args, []string{"dangling.bzl"}, false)
 	if err != nil || !reflect.DeepEqual(files, []string{"file.bzl"}) {

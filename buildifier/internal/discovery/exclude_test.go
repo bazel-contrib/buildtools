@@ -23,6 +23,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/bazel-contrib/buildtools/v10/wspace"
 )
 
 func writeFiles(t *testing.T, root string, files map[string]string) {
@@ -35,6 +37,15 @@ func writeFiles(t *testing.T, root string, files map[string]string) {
 		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// skipInsideWorkspace skips tests that need a directory outside any workspace,
+// which an unsandboxed test run may not provide.
+func skipInsideWorkspace(t *testing.T, dir string) {
+	t.Helper()
+	if root, _ := wspace.FindWorkspaceRoot(dir); root != "" {
+		t.Skipf("%s is inside the workspace %s", dir, root)
 	}
 }
 
@@ -170,6 +181,15 @@ func TestCleanIgnoredPath(t *testing.T) {
 		if got != tc.want || ok != tc.wantIgnore {
 			t.Errorf("cleanIgnoredPath(%q, %t) = %q, %t; want %q, %t", tc.line, tc.backslash, got, ok, tc.want, tc.wantIgnore)
 		}
+	}
+}
+
+func TestInvalidIgnorePatternNamesItsFile(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{"REPO.bazel": "ignore_directories([\"\"])\n"})
+	_, err := newExcluder(root, nil, true)
+	if err == nil || !strings.HasPrefix(err.Error(), filepath.Join(root, "REPO.bazel")+": invalid ") {
+		t.Errorf("newExcluder returned %v, want an error naming REPO.bazel", err)
 	}
 }
 
@@ -339,6 +359,7 @@ func TestNestedWorkspacesUseEveryEnclosingWorkspace(t *testing.T) {
 
 func TestExcludesWithoutWorkspaceMarkers(t *testing.T) {
 	root := t.TempDir()
+	skipInsideWorkspace(t, root)
 	writeFiles(t, root, map[string]string{
 		"pkg/skip/BUILD": "",
 		"pkg/keep/BUILD": "",
