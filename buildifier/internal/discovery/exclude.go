@@ -23,6 +23,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/bazel-contrib/buildtools/v10/build"
@@ -176,7 +177,7 @@ func readBazelignore(filename string) ([]string, error) {
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
-		if dir, ok := cleanIgnoredPath(line); ok {
+		if dir, ok := cleanIgnoredPath(line, runtime.GOOS == "windows"); ok {
 			dirs = append(dirs, dir)
 		}
 	}
@@ -185,8 +186,11 @@ func readBazelignore(filename string) ([]string, error) {
 
 // cleanIgnoredPath normalizes a .bazelignore entry. Like Bazel, it skips
 // entries that cannot name a directory below the workspace root instead of
-// rejecting them.
-func cleanIgnoredPath(line string) (string, bool) {
+// rejecting them. On Windows, Bazel also accepts backslashes as separators.
+func cleanIgnoredPath(line string, backslashSeparators bool) (string, bool) {
+	if backslashSeparators {
+		line = strings.ReplaceAll(line, `\`, "/")
+	}
 	dir := path.Clean(line)
 	if dir == "." || dir == ".." || strings.HasPrefix(dir, "/") || strings.HasPrefix(dir, "../") {
 		return "", false

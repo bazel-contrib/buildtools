@@ -148,6 +148,28 @@ func TestExcluderRespectsBazelignoreAndIgnoreDirectories(t *testing.T) {
 	}
 }
 
+func TestCleanIgnoredPath(t *testing.T) {
+	for _, tc := range []struct {
+		line       string
+		backslash  bool
+		want       string
+		wantIgnore bool
+	}{
+		{"./a//b/", false, "a/b", true},
+		{`third_party\vendor`, false, `third_party\vendor`, true},
+		{`third_party\vendor\`, true, "third_party/vendor", true},
+		{`..\sibling`, true, "", false},
+		{"../sibling", false, "", false},
+		{"/abs", false, "", false},
+		{".", false, "", false},
+	} {
+		got, ok := cleanIgnoredPath(tc.line, tc.backslash)
+		if got != tc.want || ok != tc.wantIgnore {
+			t.Errorf("cleanIgnoredPath(%q, %t) = %q, %t; want %q, %t", tc.line, tc.backslash, got, ok, tc.want, tc.wantIgnore)
+		}
+	}
+}
+
 func TestExpandDirectoriesExcludes(t *testing.T) {
 	root := t.TempDir()
 	writeFiles(t, root, map[string]string{
