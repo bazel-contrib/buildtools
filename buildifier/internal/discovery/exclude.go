@@ -26,6 +26,7 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"unicode"
 
 	"github.com/bazel-contrib/buildtools/v10/build"
 )
@@ -61,7 +62,7 @@ func newExcluder(root string, patterns []string, respectIgnores bool) (*Excluder
 		return e, nil
 	}
 	bazelignore := filepath.Join(root, ".bazelignore")
-	ignored, err := readBazelignore(bazelignore)
+	ignored, err := readBazelignore(bazelignore, runtime.GOOS == "windows")
 	if err != nil {
 		return nil, err
 	}
@@ -198,7 +199,7 @@ var (
 )
 
 // readBazelignore returns the paths listed in a .bazelignore file, if any.
-func readBazelignore(filename string) ([]string, error) {
+func readBazelignore(filename string, windows bool) ([]string, error) {
 	file, err := os.Open(filename)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -215,7 +216,7 @@ func readBazelignore(filename string) ([]string, error) {
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
-		dir, ok, err := cleanIgnoredPath(line, runtime.GOOS == "windows")
+		dir, ok, err := cleanIgnoredPath(line, windows)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", filename, err)
 		}
@@ -228,7 +229,8 @@ func readBazelignore(filename string) ([]string, error) {
 
 // cleanIgnoredPath normalizes a .bazelignore entry. Like Bazel, it rejects
 // absolute paths and skips entries that lead out of the workspace. On Windows,
-// Bazel also accepts backslashes as separators.
+// Bazel also accepts backslashes as separators and rejects names that are
+// invalid there.
 func cleanIgnoredPath(line string, windows bool) (string, bool, error) {
 	dir := line
 	if windows {
@@ -236,6 +238,11 @@ func cleanIgnoredPath(line string, windows bool) (string, bool, error) {
 	}
 	if strings.HasPrefix(dir, "/") || windows && windowsDrive.MatchString(dir) {
 		return "", false, fmt.Errorf("%q cannot be an absolute path", line)
+	}
+	if windows {
+		if err := checkWindowsPath(line, dir); err != nil {
+			return "", false, err
+		}
 	}
 	dir = path.Clean(dir)
 	if dir == "." || dir == ".." || strings.HasPrefix(dir, "../") {
@@ -245,6 +252,26 @@ func cleanIgnoredPath(line string, windows bool) (string, bool, error) {
 }
 
 var windowsDrive = regexp.MustCompile(`^[A-Za-z]:/`)
+
+// checkWindowsPath rejects the slash-separated relative path dir, read from
+// line, if Bazel cannot parse it as a path on Windows.
+func checkWindowsPath(line, dir string) error {
+	// A drive may prefix a relative path, as in C:foo.
+	if len(dir) >= 2 && dir[1] == ':' && unicode.IsLetter(rune(dir[0])) {
+		dir = dir[2:]
+	}
+	for _, segment := range strings.Split(dir, "/") {
+		for _, c := range segment {
+			if c < ' ' || strings.ContainsRune(`<>:"|?*`, c) {
+				return fmt.Errorf("%q contains %q, which is invalid in a Windows path", line, c)
+			}
+		}
+		if strings.HasSuffix(segment, " ") {
+			return fmt.Errorf("%q has a path segment ending in a space", line)
+		}
+	}
+	return nil
+}
 
 // readIgnoreDirectories returns the patterns passed to ignore_directories() in
 // a REPO.bazel file, if any.

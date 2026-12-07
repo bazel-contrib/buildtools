@@ -138,52 +138,61 @@ func TestExcluderRejectsInvalidPatterns(t *testing.T) {
 }
 
 func TestExcluderRespectsBazelignoreAndIgnoreDirectories(t *testing.T) {
-	root := t.TempDir()
-	writeFiles(t, root, map[string]string{
-		".bazelignore": "# comment\n\nignored\n./pkg//discard/.././dotted/\nlit*eral\nlit[?]\\*\n../sibling\n..\n.cache\n",
-		"REPO.bazel":   "ignore_directories([\"**/node_modules\", \"vendor/*\", \"web/[id]\", \"*_out\"])\n",
-	})
-
-	// On Windows, the backslash in the last literal entry is a separator.
-	backslashEntry := `lit[?]\*`
-	if runtime.GOOS == "windows" {
-		backslashEntry = "lit[?]/*"
+	type row struct {
+		path  string
+		isDir bool
+		// want is the result when workspace ignores are respected. Without
+		// them, only -exclude patterns apply.
+		want        bool
+		wantExclude bool
+	}
+	bazelignore := "# comment\n\nignored\n./pkg//discard/.././dotted/\n../sibling\n..\n.cache\n"
+	rows := []row{
+		{"ignored", true, true, false},
+		{"ignored", false, false, false},
+		{"pkg/dotted", true, true, false},
+		// Entries outside the workspace are skipped.
+		{"sibling", true, false, false},
+		{".cache", true, true, false},
+		{"x_out", true, true, false},
+		{".x_out", true, false, false},
+		{"web/[id]", true, true, false},
+		{"web/i", true, false, false},
+		{"pkg/node_modules", true, true, false},
+		{"pkg/ignored", true, false, false},
+		{"vendor/pkg", true, true, false},
+		{"vendor/pkg/BUILD", false, true, false},
+		{"vendor/BUILD.bazel", false, false, false},
+		{"vendor/defs.bzl", false, true, true},
+	}
+	if runtime.GOOS != "windows" {
+		// .bazelignore entries are literal paths. Windows rejects these names.
+		bazelignore += "lit*eral\nlit[?]\\*\n"
+		rows = append(rows,
+			row{"lit*eral", true, true, false},
+			row{"litteral", true, false, false},
+			row{`lit[?]\*`, true, true, false},
+			row{`lit[?]\x`, true, false, false},
+		)
 	}
 
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{
+		".bazelignore": bazelignore,
+		"REPO.bazel":   "ignore_directories([\"**/node_modules\", \"vendor/*\", \"web/[id]\", \"*_out\"])\n",
+	})
 	for _, respect := range []bool{true, false} {
 		e, err := newExcluder(root, []string{"vendor/*.bzl"}, respect)
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, tc := range []struct {
-			path  string
-			isDir bool
-			want  bool
-		}{
-			{"ignored", true, respect},
-			{"ignored", false, false},
-			{"pkg/dotted", true, respect},
-			// Entries outside the workspace are skipped.
-			{"sibling", true, false},
-			{".cache", true, respect},
-			{"x_out", true, respect},
-			{".x_out", true, false},
-			// .bazelignore entries are literal paths.
-			{"lit*eral", true, respect},
-			{"litteral", true, false},
-			{backslashEntry, true, respect},
-			{`lit[?]\x`, true, false},
-			{"web/[id]", true, respect},
-			{"web/i", true, false},
-			{"pkg/node_modules", true, respect},
-			{"pkg/ignored", true, false},
-			{"vendor/pkg", true, respect},
-			{"vendor/pkg/BUILD", false, respect},
-			{"vendor/BUILD.bazel", false, false},
-			{"vendor/defs.bzl", false, true},
-		} {
-			if got := e.Excluded(tc.path, tc.isDir); got != tc.want {
-				t.Errorf("respect=%t, path %q, isDir=%t: excluded = %t, want %t", respect, tc.path, tc.isDir, got, tc.want)
+		for _, tc := range rows {
+			want := tc.wantExclude
+			if respect {
+				want = tc.want
+			}
+			if got := e.Excluded(tc.path, tc.isDir); got != want {
+				t.Errorf("respect=%t, path %q, isDir=%t: excluded = %t, want %t", respect, tc.path, tc.isDir, got, want)
 			}
 		}
 	}
@@ -200,7 +209,6 @@ func TestCleanIgnoredPath(t *testing.T) {
 		{"./a//b/", false, "a/b", true, false},
 		{`third_party\vendor`, false, `third_party\vendor`, true, false},
 		{`third_party\vendor\`, true, "third_party/vendor", true, false},
-		{`lit[?]\*`, true, "lit[?]/*", true, false},
 		{`..\sibling`, true, "", false, false},
 		{"../sibling", false, "", false, false},
 		{".", false, "", false, false},
@@ -208,11 +216,43 @@ func TestCleanIgnoredPath(t *testing.T) {
 		{`\abs`, true, "", false, true},
 		{`C:\out`, true, "", false, true},
 		{"C:/out", false, "C:/out", true, false},
+		// Windows rejects some characters and trailing spaces in names.
+		{"lit*eral", true, "", false, true},
+		{"a?b", true, "", false, true},
+		{"a<b", true, "", false, true},
+		{"a>b", true, "", false, true},
+		{"ab:c", true, "", false, true},
+		{"a|b", true, "", false, true},
+		{`a"b`, true, "", false, true},
+		{"a\tb", true, "", false, true},
+		{"dir /sub", true, "", false, true},
+		// A drive may prefix a relative path.
+		{"C:foo", true, "C:foo", true, false},
+		{"with space/sub", true, "with space/sub", true, false},
+		{"lit*eral", false, "lit*eral", true, false},
+		{"ab:c", false, "ab:c", true, false},
+		{"a\tb", false, "a\tb", true, false},
+		{"dir /sub", false, "dir /sub", true, false},
 	} {
 		got, ok, err := cleanIgnoredPath(tc.line, tc.windows)
 		if got != tc.want || ok != tc.wantOK || (err != nil) != tc.wantErr {
 			t.Errorf("cleanIgnoredPath(%q, %t) = %q, %t, %v; want %q, %t, error %t", tc.line, tc.windows, got, ok, err, tc.want, tc.wantOK, tc.wantErr)
 		}
+	}
+}
+
+func TestInvalidWindowsBazelignoreEntryNamesItsFile(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{".bazelignore": "vendor\nlit*eral\n"})
+	filename := filepath.Join(root, ".bazelignore")
+	_, err := readBazelignore(filename, true)
+	want := filename + `: "lit*eral" contains '*', which is invalid in a Windows path`
+	if err == nil || err.Error() != want {
+		t.Errorf("readBazelignore on Windows returned %v, want %s", err, want)
+	}
+	got, err := readBazelignore(filename, false)
+	if want := []string{"vendor", "lit*eral"}; err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("readBazelignore elsewhere returned %q, %v; want %q", got, err, want)
 	}
 }
 
