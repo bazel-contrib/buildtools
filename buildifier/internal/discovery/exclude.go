@@ -78,12 +78,29 @@ func newExcluder(root string, patterns []string, respectIgnores bool) (*Excluder
 	return e, nil
 }
 
+// ValidatePattern reports whether an explicit -exclude pattern is malformed.
+func ValidatePattern(pattern string) error {
+	if _, err := parsePattern(bazelGlobEscaper.Replace(pattern), false); err != nil {
+		return fmt.Errorf("invalid exclude pattern %q: %w", pattern, err)
+	}
+	return nil
+}
+
 func (e *Excluder) add(pattern string, dirsOnly bool) error {
+	parsed, err := parsePattern(pattern, dirsOnly)
+	if err != nil {
+		return err
+	}
+	e.patterns = append(e.patterns, parsed)
+	return nil
+}
+
+func parsePattern(pattern string, dirsOnly bool) (excludePattern, error) {
 	if pattern == "" {
-		return errors.New("empty pattern")
+		return excludePattern{}, errors.New("empty pattern")
 	}
 	if strings.HasPrefix(pattern, "/") {
-		return errors.New("patterns are relative to the workspace root")
+		return excludePattern{}, errors.New("patterns are relative to the workspace root")
 	}
 	if trimmed, ok := strings.CutSuffix(pattern, "/"); ok {
 		pattern, dirsOnly = trimmed, true
@@ -92,13 +109,12 @@ func (e *Excluder) add(pattern string, dirsOnly bool) error {
 	for _, segment := range segments {
 		switch {
 		case segment == "" || segment == "." || segment == "..":
-			return fmt.Errorf("invalid path segment %q", segment)
+			return excludePattern{}, fmt.Errorf("invalid path segment %q", segment)
 		case segment != "**" && strings.Contains(segment, "**"):
-			return errors.New("'**' must be a whole path segment")
+			return excludePattern{}, errors.New("'**' must be a whole path segment")
 		}
 	}
-	e.patterns = append(e.patterns, excludePattern{segments: segments, dirsOnly: dirsOnly})
-	return nil
+	return excludePattern{segments: segments, dirsOnly: dirsOnly}, nil
 }
 
 // Excluded reports whether the entry or any of its ancestor directories matches

@@ -27,6 +27,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/bazel-contrib/buildtools/v10/buildifier/internal/discovery"
 	"github.com/bazel-contrib/buildtools/v10/tables"
 	"github.com/bazel-contrib/buildtools/v10/warn"
 	"github.com/bazel-contrib/buildtools/v10/wspace"
@@ -223,6 +224,14 @@ func (c *Config) Validate(args []string) error {
 	// It doesn't make sense for multiple files to have the same path.
 	if (c.WorkspaceRelativePath != "" || c.Mode == "print_if_changed") && len(args) > 1 {
 		return fmt.Errorf("can only format one file when using -path flag or -mode=print_if_changed")
+	}
+
+	// Exclusions only apply to recursive discovery, but a malformed pattern is
+	// reported either way.
+	for _, pattern := range c.Exclude {
+		if err := discovery.ValidatePattern(pattern); err != nil {
+			return err
+		}
 	}
 
 	if c.TablesPath != "" {

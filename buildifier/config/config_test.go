@@ -270,6 +270,8 @@ func TestValidate(t *testing.T) {
 		"format sarif error":    {options: "--mode=fix --format=sarif", wantErr: fmt.Errorf("cannot specify --format without --mode=check")},
 		"format json":           {options: "--mode=check --format=json"},
 		"format error":          {options: "--mode=check --format=foo", wantErr: fmt.Errorf("unrecognized format foo; valid types are text, json, sarif")},
+		"exclude":               {options: "--exclude=third_party/**/vendor --exclude=web/[id]/"},
+		"exclude error":         {options: "--exclude=vendor --exclude=/abs/**", wantErr: fmt.Errorf(`invalid exclude pattern "/abs/**": patterns are relative to the workspace root`)},
 		"type build":            {options: "--type=build"},
 		"type bzl":              {options: "--type=bzl"},
 		"type workspace":        {options: "--type=workspace"},
