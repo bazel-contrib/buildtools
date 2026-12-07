@@ -138,22 +138,35 @@ func TestExcluderRejectsInvalidPatterns(t *testing.T) {
 }
 
 func TestExcluderRespectsBazelignoreAndIgnoreDirectories(t *testing.T) {
-	type row struct {
-		path  string
-		isDir bool
-		// want is the result when workspace ignores are respected. Without
-		// them, only -exclude patterns apply.
-		want        bool
-		wantExclude bool
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{
+		".bazelignore": "# comment\n\nignored\n./pkg//discard/.././dotted/\n../sibling\n..\n.cache\nlit[ab]\n",
+		"REPO.bazel":   "ignore_directories([\"**/node_modules\", \"vendor/*\", \"web/[id]\", \"*_out\"])\n",
+	})
+	respecting, err := newExcluder(root, []string{"vendor/*.bzl"}, true)
+	if err != nil {
+		t.Fatal(err)
 	}
-	bazelignore := "# comment\n\nignored\n./pkg//discard/.././dotted/\n../sibling\n..\n.cache\n"
-	rows := []row{
+	withoutIgnores, err := newExcluder(root, []string{"vendor/*.bzl"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		path               string
+		isDir              bool
+		want               bool
+		wantWithoutIgnores bool
+	}{
 		{"ignored", true, true, false},
 		{"ignored", false, false, false},
 		{"pkg/dotted", true, true, false},
 		// Entries outside the workspace are skipped.
 		{"sibling", true, false, false},
 		{".cache", true, true, false},
+		// .bazelignore entries are literal paths.
+		{"lit[ab]", true, true, false},
+		{"lita", true, false, false},
 		{"x_out", true, true, false},
 		{".x_out", true, false, false},
 		{"web/[id]", true, true, false},
@@ -163,37 +176,39 @@ func TestExcluderRespectsBazelignoreAndIgnoreDirectories(t *testing.T) {
 		{"vendor/pkg", true, true, false},
 		{"vendor/pkg/BUILD", false, true, false},
 		{"vendor/BUILD.bazel", false, false, false},
+		// The -exclude pattern applies either way.
 		{"vendor/defs.bzl", false, true, true},
-	}
-	if runtime.GOOS != "windows" {
-		// .bazelignore entries are literal paths. Windows rejects these names.
-		bazelignore += "lit*eral\nlit[?]\\*\n"
-		rows = append(rows,
-			row{"lit*eral", true, true, false},
-			row{"litteral", true, false, false},
-			row{`lit[?]\*`, true, true, false},
-			row{`lit[?]\x`, true, false, false},
-		)
-	}
-
-	root := t.TempDir()
-	writeFiles(t, root, map[string]string{
-		".bazelignore": bazelignore,
-		"REPO.bazel":   "ignore_directories([\"**/node_modules\", \"vendor/*\", \"web/[id]\", \"*_out\"])\n",
-	})
-	for _, respect := range []bool{true, false} {
-		e, err := newExcluder(root, []string{"vendor/*.bzl"}, respect)
-		if err != nil {
-			t.Fatal(err)
+	} {
+		if got := respecting.Excluded(tc.path, tc.isDir); got != tc.want {
+			t.Errorf("path %q, isDir=%t: excluded = %t, want %t", tc.path, tc.isDir, got, tc.want)
 		}
-		for _, tc := range rows {
-			want := tc.wantExclude
-			if respect {
-				want = tc.want
-			}
-			if got := e.Excluded(tc.path, tc.isDir); got != want {
-				t.Errorf("respect=%t, path %q, isDir=%t: excluded = %t, want %t", respect, tc.path, tc.isDir, got, want)
-			}
+		if got := withoutIgnores.Excluded(tc.path, tc.isDir); got != tc.wantWithoutIgnores {
+			t.Errorf("path %q, isDir=%t: excluded without ignores = %t, want %t", tc.path, tc.isDir, got, tc.wantWithoutIgnores)
+		}
+	}
+}
+
+func TestBazelignoreWildcardCharactersAreLiteral(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows rejects these names in .bazelignore")
+	}
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{".bazelignore": "lit*eral\nlit[?]\\*\n"})
+	e, err := newExcluder(root, nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		path string
+		want bool
+	}{
+		{"lit*eral", true},
+		{"litteral", false},
+		{`lit[?]\*`, true},
+		{`lit[?]\x`, false},
+	} {
+		if got := e.Excluded(tc.path, true); got != tc.want {
+			t.Errorf("path %q: excluded = %t, want %t", tc.path, got, tc.want)
 		}
 	}
 }
@@ -296,19 +311,11 @@ func TestExpandDirectoriesExcludes(t *testing.T) {
 		"excluded/nested/BUILD.bazel": "",
 		"other/skip.sky":              "",
 		"other/keep.star":             "",
-		"unreadable/BUILD":            "",
 	})
-	if runtime.GOOS != "windows" {
-		unreadable := filepath.Join(root, "unreadable")
-		if err := os.Chmod(unreadable, 0); err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { os.Chmod(unreadable, 0o755) })
-	}
 	t.Chdir(root)
 
 	output := captureWarnings(t)
-	files, err := ExpandDirectories([]string{"."}, []string{"excluded", "**/skip.sky", "unreadable"}, true)
+	files, err := ExpandDirectories([]string{"."}, []string{"excluded", "**/skip.sky"}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -318,6 +325,31 @@ func TestExpandDirectoriesExcludes(t *testing.T) {
 	want := []string{"BUILD", "MODULE.bazel", filepath.Join("included", "defs.bzl"), filepath.Join("other", "keep.star")}
 	if !reflect.DeepEqual(files, want) {
 		t.Errorf("ExpandDirectories() = %q, want %q", files, want)
+	}
+}
+
+func TestExcludedDirectoriesAreNotRead(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires Unix directory permissions")
+	}
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{"MODULE.bazel": "", "unreadable/BUILD": ""})
+	unreadable := filepath.Join(root, "unreadable")
+	if err := os.Chmod(unreadable, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(unreadable, 0o755) })
+	if _, err := os.ReadDir(unreadable); !os.IsPermission(err) {
+		t.Skip("directory permissions are not enforced for the current user")
+	}
+	t.Chdir(root)
+
+	files, err := ExpandDirectories([]string{"."}, []string{"unreadable"}, false)
+	if want := []string{"MODULE.bazel"}; err != nil || !reflect.DeepEqual(files, want) {
+		t.Errorf("ExpandDirectories with excluded directory = %q, %v; want %q, nil", files, err, want)
+	}
+	if _, err := ExpandDirectories([]string{"."}, []string{"somewhere_else"}, false); !os.IsPermission(err) {
+		t.Errorf("ExpandDirectories with included directory returned %v, want a permission error", err)
 	}
 }
 
