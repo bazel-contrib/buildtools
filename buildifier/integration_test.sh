@@ -527,6 +527,15 @@ cat > test_dir/json/to_fix_4.bzl <<EOF
 a = b
 EOF
 
+# a file that requires complex rewrites
+cat > test_dir/json/to_fix_5.bzl <<'EOF'
+load("@aaa//:defs.bzl", "foo")
+
+foo()
+
+cc_library(name = "x")
+EOF
+
 # not a starlark file
 cat > test_dir/json/foo.bar <<EOF
 this is not a starlark file
@@ -683,6 +692,41 @@ cat > golden/json_report_invalid_file_golden <<EOF
             "formatted": false,
             "valid": false,
             "warnings": []
+        }
+    ]
+}
+EOF
+
+cat > golden/json_report_complex_golden <<'EOF'
+{
+    "success": false,
+    "files": [
+        {
+            "filename": "to_fix_5.bzl",
+            "formatted": true,
+            "valid": true,
+            "warnings": [
+                {
+                    "start": {
+                        "line": 5,
+                        "column": 1
+                    },
+                    "end": {
+                        "line": 5,
+                        "column": 11
+                    },
+                    "category": "native-cc-library",
+                    "actionable": true,
+                    "autoFixable": true,
+                    "message": "Function \"cc_library\" is not global anymore and needs to be loaded from \"@rules_cc//cc:cc_library.bzl\".",
+                    "url": "https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#native-cc-library",
+                    "replacement": {
+                        "startByte": 7,
+                        "endByte": 7,
+                        "newText": "rules_cc//cc:cc_library.bzl\", \"cc_library\")\nload(\"@"
+                    }
+                }
+            ]
         }
     ]
 }
@@ -954,6 +998,9 @@ diff -u json_report ../../golden/json_report_stdin_golden || die "$1: wrong cons
 
 $buildifier --mode=check --format=json --lint=warn --warnings=-module-docstring -v to_fix_4.bzl foo.bar > json_report
 diff -u json_report ../../golden/json_report_invalid_file_golden || die "$1: wrong console output for --mode=check --format=json --lint=warn with an invalid file"
+
+$buildifier --mode=check --format=json --lint=warn --warnings=native-cc-library -v to_fix_5.bzl > json_report
+diff -u json_report ../../golden/json_report_complex_golden || die "$1: wrong console output for --mode=check --format=json --lint=warn with an complex file"
 
 $buildifier --mode=check --format=sarif --lint=warn --warnings=-module-docstring -v to_fix.bzl to_fix_2.bzl to_fix_3.bzl to_fix_4.bzl > sarif_report
 diff -u sarif_report ../../golden/sarif_report_golden || die "$1: wrong console output for --mode=check --format=sarif --lint=warn with many files"
