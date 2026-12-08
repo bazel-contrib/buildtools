@@ -22,8 +22,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/bazelbuild/buildtools/build"
-	"github.com/bazelbuild/buildtools/labels"
+	"github.com/bazel-contrib/buildtools/v10/build"
+	"github.com/bazel-contrib/buildtools/v10/labels"
 )
 
 // Internal constant that represents the native module
@@ -150,7 +150,7 @@ func analyzeFile(f *build.File) fileData {
 		switch stmt := stmt.(type) {
 		case *build.AssignExpr:
 			// Analyze aliases (`foo = bar`) or rule declarations (`foo = rule(...)`)
-			lhsIdent, ok := stmt.LHS.(*build.Ident)
+			lhsIdent, ok := stmt.LHSIdent()
 			if !ok {
 				continue
 			}
@@ -227,8 +227,11 @@ func (ma macroAnalyzer) IsRuleOrMacro(fn function) (report functionReport) {
 	// Check for native rules
 	if fn.filename == nativeModule {
 		switch fn.name {
-		case "glob", "existing_rule", "existing_rules", "package_name",
-			"repository_name", "exports_files":
+		case "glob", "subpackages", "existing_rule", "existing_rules",
+			"package_name", "package_default_visibility", "package_relative_label",
+			"repo_name", "repository_name", "module_name", "module_version",
+			"exports_files", "package", "licenses", "distribs",
+			"register_toolchains", "register_execution_platforms":
 			// Not a rule
 		default:
 			report.isRuleOrMacro = true
@@ -335,7 +338,7 @@ This is important for tooling and automation.
   * Otherwise, add a "name" argument. If possible, use that name when calling other macros/rules.`, report.fc.nameAlias, report.fc.line, def.Name)
 		}
 		finding := makeLinterFinding(def, msg)
-		finding.End = def.ColonPos
+		_, finding.End = def.HeaderSpan()
 		findings = append(findings, finding)
 	}
 

@@ -4,7 +4,7 @@ load("@rules_shell//shell:sh_test.bzl", "sh_test")
 go_library(
     name = "buildozer_lib",
     srcs = ["main.go"],
-    importpath = "github.com/bazelbuild/buildtools/buildozer",
+    importpath = "github.com/bazel-contrib/buildtools/v10/buildozer",
     visibility = ["//visibility:private"],
     x_defs = {
         "main.buildVersion": "{STABLE_buildVersion}",
@@ -28,7 +28,7 @@ sh_test(
     size = "small",
     srcs = ["buildozer_test.sh"],
     args = [
-        "$(location :buildozer)",
+        "$(rootpath :buildozer)",
     ],
     data = [
         "test_common.sh",
@@ -113,6 +113,26 @@ go_binary(
     embed = [":buildozer_lib"],
     goarch = "s390x",
     goos = "linux",
+    pure = "on",
+    visibility = ["//visibility:public"],
+)
+
+go_binary(
+    name = "buildozer-freebsd-amd64",
+    out = "buildozer-freebsd_amd64",
+    embed = [":buildozer_lib"],
+    goarch = "amd64",
+    goos = "freebsd",
+    pure = "on",
+    visibility = ["//visibility:public"],
+)
+
+go_binary(
+    name = "buildozer-freebsd-arm64",
+    out = "buildozer-freebsd_arm64",
+    embed = [":buildozer_lib"],
+    goarch = "arm64",
+    goos = "freebsd",
     pure = "on",
     visibility = ["//visibility:public"],
 )

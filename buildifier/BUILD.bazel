@@ -87,13 +87,33 @@ go_binary(
     visibility = ["//visibility:public"],
 )
 
+go_binary(
+    name = "buildifier-freebsd-amd64",
+    out = "buildifier-freebsd_amd64",
+    embed = [":buildifier_lib"],
+    goarch = "amd64",
+    goos = "freebsd",
+    pure = "on",
+    visibility = ["//visibility:public"],
+)
+
+go_binary(
+    name = "buildifier-freebsd-arm64",
+    out = "buildifier-freebsd_arm64",
+    embed = [":buildifier_lib"],
+    goarch = "arm64",
+    goos = "freebsd",
+    pure = "on",
+    visibility = ["//visibility:public"],
+)
+
 # Test that the buildifier binary works
 sh_test(
     name = "buildifier_integration_test",
     size = "small",
     srcs = ["integration_test.sh"],
     args = [
-        "$(location :buildifier)",
+        "$(rootpath :buildifier)",
     ],
     data = [
         ":buildifier",
@@ -104,7 +124,7 @@ sh_test(
 go_library(
     name = "buildifier_lib",
     srcs = ["buildifier.go"],
-    importpath = "github.com/bazelbuild/buildtools/buildifier",
+    importpath = "github.com/bazel-contrib/buildtools/v10/buildifier",
     visibility = ["//visibility:private"],
     x_defs = {
         "main.buildVersion": "{STABLE_buildVersion}",
@@ -115,6 +135,7 @@ go_library(
         "//buildifier/config",
         "//buildifier/utils",
         "//differ",
+        "//file",
         "//wspace",
     ],
 )

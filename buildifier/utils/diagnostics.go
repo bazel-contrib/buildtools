@@ -19,9 +19,10 @@ package utils
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/bazelbuild/buildtools/build"
-	"github.com/bazelbuild/buildtools/warn"
 	"strings"
+
+	"github.com/bazel-contrib/buildtools/v10/build"
+	"github.com/bazel-contrib/buildtools/v10/warn"
 )
 
 // Diagnostics contains diagnostic information returned by formatter and linter
@@ -30,7 +31,7 @@ type Diagnostics struct {
 	Files   []*FileDiagnostics `json:"files"`   // diagnostics per file
 }
 
-// Format formats a Diagnostics object either as plain text or as json
+// Format formats a Diagnostics object either as plain text, json or sarif
 func (d *Diagnostics) Format(format string, verbose bool) string {
 	switch format {
 	case "text", "":
@@ -61,6 +62,8 @@ func (d *Diagnostics) Format(format string, verbose bool) string {
 			result, _ = json.Marshal(*d)
 		}
 		return string(result) + "\n"
+	case "sarif":
+		return d.formatSarif(verbose)
 	}
 	return ""
 }
@@ -74,18 +77,25 @@ type FileDiagnostics struct {
 }
 
 type warning struct {
-	Start       position `json:"start"`
-	End         position `json:"end"`
-	Category    string   `json:"category"`
-	Actionable  bool     `json:"actionable"`
-	AutoFixable bool     `json:"autoFixable"`
-	Message     string   `json:"message"`
-	URL         string   `json:"url"`
+	Start       position     `json:"start"`
+	End         position     `json:"end"`
+	Category    string       `json:"category"`
+	Actionable  bool         `json:"actionable"`
+	AutoFixable bool         `json:"autoFixable"`
+	Message     string       `json:"message"`
+	URL         string       `json:"url"`
+	Replacement *replacement `json:"replacement,omitempty"`
 }
 
 type position struct {
 	Line   int `json:"line"`
 	Column int `json:"column"`
+}
+
+type replacement struct {
+	StartByte int    `json:"startByte"`
+	EndByte   int    `json:"endByte"`
+	NewText   string `json:"newText"`
 }
 
 // NewDiagnostics returns a new Diagnostics object
@@ -113,6 +123,14 @@ func NewFileDiagnostics(filename string, warnings []*warn.Finding) *FileDiagnost
 	}
 
 	for _, w := range warnings {
+		var repl *replacement
+		if r := w.Replacement; r != nil {
+			repl = &replacement{
+				StartByte: r.Start,
+				EndByte:   r.End,
+				NewText:   r.Content,
+			}
+		}
 		fileDiagnostics.Warnings = append(fileDiagnostics.Warnings, &warning{
 			Start:       makePosition(w.Start),
 			End:         makePosition(w.End),
@@ -121,6 +139,7 @@ func NewFileDiagnostics(filename string, warnings []*warn.Finding) *FileDiagnost
 			AutoFixable: w.AutoFixable,
 			Message:     w.Message,
 			URL:         w.URL,
+			Replacement: repl,
 		})
 	}
 

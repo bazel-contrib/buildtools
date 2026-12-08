@@ -33,12 +33,24 @@ cc_library(srcs =
 cc_library(srcs = glob(["*.cc"]))
 cc_library(srcs = glob(["*.cc"], exclude = ["bar.cc"]))
 cc_library(srcs = glob(include = ["*.cc"], exclude = ["bar.cc"]))
-cc_library(srcs = glob(exclude = ["bar.cc"], include = ["*.cc"]))`,
+cc_library(srcs = glob(exclude = ["bar.cc"], include = ["*.cc"]))
+cc_library(srcs = glob(["*.cc"] + ["foo.cc"]))
+cc_library(srcs = glob(["foo.cc"] + ["*.cc"]))
+cc_library(srcs = glob(include = ["*.cc"] + ["foo.cc"]))
+cc_library(srcs = glob(["*.cc"] + ["*.cpp"]))
+cc_library(srcs = glob([foo, "foo.cc"]))
+cc_library(srcs = glob(["*.cc"] + ["*.h"] + ["foo.cc"]))
+`,
 		[]string{`:1: Glob pattern "foo.cc" has no wildcard`,
 			`:2: Glob pattern "foo.cc" has no wildcard`,
 			`:3: Glob pattern "foo.cc" has no wildcard`,
 			`:4: Glob pattern "foo.cc" has no wildcard`,
-			`:8: Glob pattern "test.cpp" has no wildcard`},
+			`:8: Glob pattern "test.cpp" has no wildcard`,
+			`:15: Glob pattern "foo.cc" has no wildcard`,
+			`:16: Glob pattern "foo.cc" has no wildcard`,
+			`:17: Glob pattern "foo.cc" has no wildcard`,
+			`:19: Glob pattern "foo.cc" has no wildcard`,
+			`:20: Glob pattern "foo.cc" has no wildcard`},
 		scopeBuild|scopeBzl|scopeWorkspace)
 }
 
@@ -109,6 +121,47 @@ register_toolchains(
 	"//bar",
 )`,
 		[]string{},
+		scopeBuild)
+}
+
+func TestPositionalArgumentsWithLoadedHelpersAndMacros(t *testing.T) {
+	defer setUpFileReader(map[string]string{
+		"test/package/helpers.bzl": `
+def _resolve(label):
+  return str(native.package_relative_label(label))
+
+def flags_from_dict(flags):
+  return {
+      _resolve(k): v
+      for k, v in flags.items()
+      if native.repo_name() != "" or native.module_name() != None or native.module_version() != None
+  }
+
+def list_subpackages(pattern):
+  _ = native.package_default_visibility()
+  return native.subpackages(include = [pattern])
+
+def register_all(tc, ep):
+  native.register_toolchains(tc)
+  native.register_execution_platforms(ep)
+
+def real_macro(name, srcs):
+  native.cc_library(name = name, srcs = srcs)
+`,
+	})()
+
+	checkFindings(t, "positional-args", `
+load(":helpers.bzl", "flags_from_dict", "list_subpackages", "real_macro", "register_all")
+
+FLAGS = flags_from_dict({":flag": "on"})
+SUBPKGS = list_subpackages("*")
+register_all("//tc:all", "//ep:all")
+real_macro("lib", ["foo.cc"])
+`,
+		[]string{
+			`6: All calls to rules or macros should pass arguments by keyword (arg_name=value) syntax.
+Found call to rule or macro "real_macro" with positional arguments.`,
+		},
 		scopeBuild)
 }
 
@@ -208,84 +261,70 @@ def f(x):
 		scopeBazel)
 }
 
-func TestExternalPathWarning(t *testing.T) {
-	checkFindings(t, "external-path", `
-cc_library(
-    name = "foo",
-    srcs = ["//external/com_google_protobuf:src/google/protobuf/message.h"],
+func TestMakeLocationVariable(t *testing.T) {
+	checkFindings(t, "make-location", `
+genrule(
+    name = "a",
+    srcs = [":foo"],
+    outs = ["out"],
+    cmd = "cp $(location :foo) $@",
 )
 
-py_binary(
-    name = "tool",
-    srcs = ["tool.py"],
-    data = ["/external/some_repo/data.txt"],
+genrule(
+    name = "b",
+    srcs = [":a", ":b"],
+    outs = ["out"],
+    cmd = "cat $(locations :a :b) > $@",
 )
 
-java_library(
-    name = "lib",
-    srcs = glob(["*.java"]),
-    deps = ["@maven//:org_apache_commons_commons_lang3"],
+genrule(
+    name = "c",
+    srcs = [":foo"],
+    outs = ["out"],
+    cmd = "cp $$(location :foo) $$@",
 )
 
-filegroup(
-    name = "configs",
-    srcs = ["config.txt"],
+cc_test(
+    name = "d",
+    args = ["--config=$(execpath :cfg)"],
 )
 
-some_rule(
-    arg1 = "normal/path/file.txt", 
-    arg2 = "/external/repo/file.py",
-    arg3 = ["file1.txt", "/external/another/file.cc"],
-)`,
+load("location", "symbol")
+`,
 		[]string{
-			`:9: String contains "/external/" which may indicate a dependency on external repositories that could be fragile.`,
-			`:25: String contains "/external/" which may indicate a dependency on external repositories that could be fragile.`,
-			`:26: String contains "/external/" which may indicate a dependency on external repositories that could be fragile.`,
+			`:5: The "$(location)" and "$(locations)" make variables are deprecated. Use "$(execpath ...)" or "$(rootpath ...)" instead.`,
+			`:12: The "$(location)" and "$(locations)" make variables are deprecated. Use "$(execpath ...)" or "$(rootpath ...)" instead.`,
+			`:19: The "$(location)" and "$(locations)" make variables are deprecated. Use "$(execpath ...)" or "$(rootpath ...)" instead.`,
 		},
-		scopeBazel)
+		scopeBuild | scopeBzl)
+	checkFindings(t, "make-location", `
+load("location", "symbol")
+def generate_targets(name, src1, src2):
+    native.genrule(
+        name = name + "a",
+        srcs = [src1],
+        outs = ["out"],
+        cmd = "cp $(location " + src1 + ") $@",
+    )
 
-	// Test cases that should NOT warn (main repository paths with // prefix)
-	checkFindings(t, "external-path", `
-cc_library(
-    name = "foo",
-    srcs = ["//external/repo/file.h"],
-    hdrs = ["//external/another_repo/header.h"],
-)
+    native.genrule(
+        name = name + "b",
+        srcs = [src1, src2],
+        outs = ["out"],
+        cmd = "cat $(locations " + src1 + " " + src2 + ") > $@",
+    )
 
-py_binary(
-    name = "tool",
-    srcs = ["//external/tools/tool.py"],
-    data = ["//some/path/external/nested/file.txt"],
-    args = ["//different/external/location/config.json"],
-)`,
-		[]string{},
-		scopeBazel)
-}
-
-func TestCanonicalRepositoryWarning(t *testing.T) {
-	checkFindings(t, "canonical-repository", `
-load("@@rules_go//go:def.bzl", "go_library")
-load("@repo//file.bzl", "symbol")  # Should NOT warn (single @)
-load("@@protobuf~5.27.0//src:defs.bzl", "proto_library")
-
-cc_library(
-    name = "test",
-    deps = ["@@rules_go//cc:toolchain"],
-    srcs = ["@@protobuf~5.27.0//src/google/protobuf:message_lite_h"],
-)
-
-py_binary(
-    name = "tool",
-    srcs = ["tool.py"],
-    data = ["@repo//file.txt"],  # Should NOT warn (single @)
-    args = ["@@some_canonical_repo//path:target"],
-)`,
+    native.genrule(
+        name = name + "c",
+        srcs = [src1],
+        outs = ["out"],
+        cmd = "cp $$(location " + src1 + ") $$@",
+    )
+`,
 		[]string{
-			`:1: String contains "@@" which indicates a canonical repository name reference that should be avoided.`,
-			`:3: String contains "@@" which indicates a canonical repository name reference that should be avoided.`,
-			`:7: String contains "@@" which indicates a canonical repository name reference that should be avoided.`,
-			`:8: String contains "@@" which indicates a canonical repository name reference that should be avoided.`,
-			`:15: String contains "@@" which indicates a canonical repository name reference that should be avoided.`,
+			`:7: The "$(location)" and "$(locations)" make variables are deprecated. Use "$(execpath ...)" or "$(rootpath ...)" instead.`,
+			`:14: The "$(location)" and "$(locations)" make variables are deprecated. Use "$(execpath ...)" or "$(rootpath ...)" instead.`,
+			`:21: The "$(location)" and "$(locations)" make variables are deprecated. Use "$(execpath ...)" or "$(rootpath ...)" instead.`,
 		},
-		scopeBazel)
+		scopeBuild | scopeBzl)
 }

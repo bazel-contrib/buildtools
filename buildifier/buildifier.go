@@ -26,11 +26,12 @@ import (
 	"path/filepath"
 	"runtime"
 
-	"github.com/bazelbuild/buildtools/build"
-	"github.com/bazelbuild/buildtools/buildifier/config"
-	"github.com/bazelbuild/buildtools/buildifier/utils"
-	"github.com/bazelbuild/buildtools/differ"
-	"github.com/bazelbuild/buildtools/wspace"
+	"github.com/bazel-contrib/buildtools/v10/build"
+	"github.com/bazel-contrib/buildtools/v10/buildifier/config"
+	"github.com/bazel-contrib/buildtools/v10/buildifier/utils"
+	"github.com/bazel-contrib/buildtools/v10/differ"
+	"github.com/bazel-contrib/buildtools/v10/file"
+	"github.com/bazel-contrib/buildtools/v10/wspace"
 )
 
 var buildVersion = "redacted"
@@ -145,6 +146,7 @@ func main() {
 	// Pass down debug flags into build package
 	build.DisableRewrites = c.DisableRewrites
 	build.AllowSort = c.AllowSort
+	file.DisableSymlinkSafety = c.DisableSymlinkSafety
 
 	differ, deprecationWarning := differ.Find()
 	if c.DiffCommand != "" {
@@ -306,7 +308,13 @@ func (b *buildifier) processFile(filename string, data []byte, displayFileNames 
 		f.WorkspaceRoot, f.Pkg, f.Label = wspace.SplitFilePath(absoluteFilename)
 	}
 
-	warnings := utils.Lint(f, b.config.Lint, &b.config.LintWarnings, b.config.Verbose)
+	lintMode := b.config.Lint
+	if lintMode == "warn" && b.config.Mode == "check" && b.config.Format == "json" {
+		// Add suggestions to JSON output.
+		lintMode = "suggest"
+	}
+
+	warnings := utils.Lint(f, lintMode, &b.config.LintWarnings, b.config.Verbose)
 	if len(warnings) > 0 {
 		exitCode = 4
 	}
@@ -319,6 +327,11 @@ func (b *buildifier) processFile(filename string, data []byte, displayFileNames 
 		// check mode: print names of files that need formatting.
 		if !bytes.Equal(data, ndata) {
 			fileDiagnostics.Formatted = false
+			// Erase replacements, because their positions refer to
+			// the formatted version of the file.
+			for _, w := range fileDiagnostics.Warnings {
+				w.Replacement = nil
+			}
 			return fileDiagnostics, 4
 		}
 
@@ -361,7 +374,7 @@ func (b *buildifier) processFile(filename string, data []byte, displayFileNames 
 			return fileDiagnostics, exitCode
 		}
 
-		err := os.WriteFile(filename, ndata, 0666)
+		err := file.WriteFileMode(filename, ndata, 0666)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "buildifier: %s\n", err)
 			return fileDiagnostics, 3

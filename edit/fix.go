@@ -20,11 +20,12 @@ package edit
 
 import (
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
-	"github.com/bazelbuild/buildtools/build"
-	"github.com/bazelbuild/buildtools/labels"
+	"github.com/bazel-contrib/buildtools/v10/build"
+	"github.com/bazel-contrib/buildtools/v10/labels"
 )
 
 // splitOptionsWithSpaces is a cleanup function.
@@ -100,29 +101,36 @@ func shortenLabels(_ *build.File, r *build.Rule, pkg string) bool {
 	return fixed
 }
 
-// removeVisibility removes useless visibility attributes.
+// removeVisibility removes useless visibility attributes (repeating default_visibility).
 func removeVisibility(f *build.File, r *build.Rule, pkg string) bool {
-	// If no default_visibility is given, it is implicitly private.
-	defaultVisibility := []string{"//visibility:private"}
-	if pkgDecl := ExistingPackageDeclaration(f); pkgDecl != nil {
-		if pkgDecl.Attr("default_visibility") != nil {
-			defaultVisibility = pkgDecl.AttrStrings("default_visibility")
-		}
-	}
-
-	visibility := r.AttrStrings("visibility")
-	if len(visibility) == 0 || len(visibility) != len(defaultVisibility) {
+	pkgDecl := ExistingPackageDeclaration(f)
+	if pkgDecl == nil || pkgDecl.Attr("default_visibility") == nil {
+		// If default visibility is not explicit we do not replace other attrs.
 		return false
 	}
-	sort.Strings(defaultVisibility)
-	sort.Strings(visibility)
-	for i, vis := range visibility {
-		if vis != defaultVisibility[i] {
-			return false
+
+	defaultVis := pkgDecl.Attr("default_visibility")
+	vis := r.Attr("visibility")
+
+	// Check equality if both are string lists.
+	if dvs := build.Strings(defaultVis); dvs != nil {
+		if vs := build.Strings(vis); vs != nil {
+			if slices.Equal(slices.Sorted(slices.Values(dvs)), slices.Sorted(slices.Values(vs))) {
+				r.DelAttr("visibility")
+				return true
+			}
 		}
 	}
-	r.DelAttr("visibility")
-	return true
+	// Check Name equality if both are idents.
+	if ai, aok := defaultVis.(*build.Ident); aok {
+		if bi, bok := vis.(*build.Ident); bok {
+			if ai.Name == bi.Name {
+				r.DelAttr("visibility")
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // removeTestOnly removes the useless testonly attributes.
@@ -408,36 +416,71 @@ func cleanUnusedLoads(f *build.File) bool {
 }
 
 // movePackageDeclarationToTheTop ensures that the call to package() is done
-// before everything else (except comments).
+// before everything else (except comments, docstrings, and loads).
 func movePackageDeclarationToTheTop(f *build.File) bool {
 	pkg := ExistingPackageDeclaration(f)
 	if pkg == nil {
 		return false
 	}
-	all := []build.Expr{}
-	inserted := false // true when the package declaration has been inserted
+
+	// Collect variables defined by assignment statements before package()
+	definedVars := make(map[string]bool)
 	for _, stmt := range f.Stmt {
-		_, isComment := stmt.(*build.CommentBlock)
-		_, isString := stmt.(*build.StringExpr)     // typically a docstring
-		_, isAssignExpr := stmt.(*build.AssignExpr) // e.g. variable declaration
-		_, isLoad := stmt.(*build.LoadStmt)
-		if isComment || isString || isAssignExpr || isLoad {
-			all = append(all, stmt)
+		if stmt == pkg.Call {
+			break
+		}
+		if assign, ok := stmt.(*build.AssignExpr); ok {
+			if ident, ok := assign.LHS.(*build.Ident); ok {
+				definedVars[ident.Name] = true
+			}
+		}
+	}
+
+	// Check if the package() call uses any of the defined variables.
+	// If so, we can't as easily move it.
+	usedSymbols := UsedSymbols(pkg.Call)
+	for varName := range definedVars {
+		if usedSymbols[varName] {
+			return false
+		}
+	}
+
+	var beforePkg []build.Expr
+	var afterPkg []build.Expr
+	seenPkg := false
+	pkgMisplaced := false
+
+	for _, stmt := range f.Stmt {
+		if stmt == pkg.Call {
+			seenPkg = true
 			continue
 		}
-		if stmt == pkg.Call {
-			if inserted {
-				// remove the old package
-				continue
+		_, isComment := stmt.(*build.CommentBlock)
+		_, isString := stmt.(*build.StringExpr)
+		_, isLoad := stmt.(*build.LoadStmt)
+		_, isLicenses := ExprToRule(stmt, "licenses")
+		_, isPackageGroup := ExprToRule(stmt, "package_group")
+		shouldSkip := isComment || isString || isLoad || isLicenses || isPackageGroup
+
+		if shouldSkip {
+			beforePkg = append(beforePkg, stmt)
+		} else {
+			if !seenPkg {
+				pkgMisplaced = true
 			}
-			return false // the file was ok
+			afterPkg = append(afterPkg, stmt)
 		}
-		if !inserted {
-			all = append(all, pkg.Call)
-			inserted = true
-		}
-		all = append(all, stmt)
 	}
+
+	if !pkgMisplaced {
+		return false
+	}
+
+	all := make([]build.Expr, 0, len(f.Stmt))
+	all = append(all, beforePkg...)
+	all = append(all, pkg.Call)
+	all = append(all, afterPkg...)
+
 	f.Stmt = all
 	return true
 }

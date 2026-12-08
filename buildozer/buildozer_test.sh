@@ -224,6 +224,49 @@ function test_add_duplicate_label2() {
 )'
 }
 
+function test_add_override_expr() {
+  in='go_library(
+    name = "edit",
+    deps = ["build"],
+)'
+  run "$in" 'add deps:expr build' '//pkg:edit'
+  assert_equals 'go_library(
+    name = "edit",
+    deps = [
+        build,
+        "build",
+    ],
+)'
+}
+
+function test_add_override_expr_with_dot_and_capital_e() {
+  in='go_library(
+    name = "edit",
+    deps = ["build"],
+)'
+  run "$in" 'add deps:expr SYSTEMS.SYS1' '//pkg:edit'
+  assert_equals 'go_library(
+    name = "edit",
+    deps = [
+        SYSTEMS.SYS1,
+        "build",
+    ],
+)'
+}
+
+function test_add_override_unknown_type() {
+  in='go_library(
+    name = "edit",
+    deps = ["build"],
+)'
+  ERROR=2 run "$in" 'add deps:foo build' '//pkg:edit'
+  assert_equals 'go_library(
+    name = "edit",
+    deps = ["build"],
+)'
+}
+
+
 function test_remove_last_dep() {
   run "$one_dep" 'remove deps //buildifier:build' '//pkg:edit'
   assert_equals 'go_library(name = "edit")'
@@ -1085,6 +1128,16 @@ function test_set_if_absent_present() {
 )'
 }
 
+function test_set_if_absent_override_expr() {
+  in='soy_js(name = "a")'
+
+  run "$in" 'set_if_absent copts:expr foo()' '//pkg:a'
+  assert_equals 'soy_js(
+    name = "a",
+    copts = foo(),
+)'
+}
+
 function test_set_custom_code() {
   in='cc_test(name = "a")'
 
@@ -1095,6 +1148,16 @@ function test_set_custom_code() {
         a = 1,
         b = 2,
     ),
+)'
+}
+
+function test_set_override_expr() {
+  in='cc_library(name = "a")'
+
+  run "$in" 'set copts:expr foo()' '//pkg:a'
+  assert_equals 'cc_library(
+    name = "a",
+    copts = foo(),
 )'
 }
 
@@ -1261,6 +1324,25 @@ cc_library(
   run "$in" 'print attrs' '//pkg:*'
   assert_output '[]
 [name srcs deps]'
+}
+
+function test_print_all_lists() {
+  in='cc_library(
+  name = "a",
+  deps = VAR + [":foo", ":bar"] + select({"//cond": [":baz"]}) + [":qux"],
+)'
+  run "$in" 'print_all_lists name deps' '//pkg:a'
+  assert_output 'a [:foo :bar :qux]'
+}
+
+function test_print_all_lists_json() {
+  in='cc_library(
+  name = "a",
+  deps = [":foo"] + select({"//cond": [":bar"]}),
+  tags = VAR,
+)'
+  run --output_json "$in" 'print_all_lists name deps tags' '//pkg:a'
+  assert_output '{"records":[{"fields":[{"text":"a"},{"list":{"strings":[":foo"]}},{"text":"VAR"}]}]}'
 }
 
 function test_new_cc_library() {
@@ -2224,6 +2306,91 @@ EOF
   diff -u MODULE.bazel.expected MODULE.bazel || fail "Output didn't match"
 }
 
+function test_use_repo_remap() {
+  cat > MODULE.bazel <<EOF
+module(
+    name = "foo",
+    version = "0.27.0",
+)
+
+bazel_dep(name = "gazelle", version = "0.30.0")
+
+go_deps = use_extension("@gazelle//:extensions.bzl", "go_deps")
+go_deps.from_file(go_mod = "//:go.mod")
+use_repo(go_deps, my_repo = "com_example_foo")
+EOF
+
+  cat > MODULE.bazel.expected <<EOF
+module(
+    name = "foo",
+    version = "0.27.0",
+)
+
+bazel_dep(name = "gazelle", version = "0.30.0")
+
+go_deps = use_extension("@gazelle//:extensions.bzl", "go_deps")
+go_deps.from_file(go_mod = "//:go.mod")
+use_repo(go_deps, "org_example_bar", my_repo = "org_example_foo")
+EOF
+
+  # Re-map an existing import by removing it and adding the new mapping in one invocation.
+  $buildozer \
+    'use_repo_remove @gazelle//:extensions.bzl go_deps com_example_foo' \
+    'use_repo_add @gazelle//:extensions.bzl go_deps my_repo=org_example_foo org_example_bar' \
+    //MODULE.bazel:all
+  diff -u MODULE.bazel.expected MODULE.bazel || fail "Output didn't match"
+}
+
+function test_use_repo_add_malformed() {
+  cat > MODULE.bazel <<EOF
+go_deps = use_extension("@gazelle//:extensions.bzl", "go_deps")
+use_repo(go_deps, "com_example_foo")
+EOF
+  cp MODULE.bazel MODULE.bazel.expected
+
+  ERROR=2 run_with_current_workspace "$buildozer" 'use_repo_add go_deps org_example_bar foo=' //MODULE.bazel:all
+  assert_err 'invalid repository "foo="'
+  diff -u MODULE.bazel.expected MODULE.bazel || fail "Output didn't match"
+}
+
+function test_use_repo_add_malformed_keep_going() {
+  cat > MODULE.bazel <<EOF
+bazel_dep(name = "a", version = "1")
+ext = use_extension("@foo//:e.bzl", "e")
+ext.tag()
+bazel_dep(name = "b", version = "1")
+bazel_dep(name = "c", version = "1")
+EOF
+
+  cat > MODULE.bazel.expected <<EOF
+bazel_dep(name = "a", version = "1")
+
+ext = use_extension("@foo//:e.bzl", "e")
+ext.tag()
+
+bazel_dep(name = "b", version = "1")
+bazel_dep(name = "c", version = "1")
+EOF
+
+  # A failing use_repo_add must not corrupt the file for subsequent commands.
+  ERROR=2 run_with_current_workspace "$buildozer" -k 'use_repo_add ext foo=' 'format' //MODULE.bazel:all
+  assert_err 'invalid repository "foo="'
+  diff -u MODULE.bazel.expected MODULE.bazel || fail "Output didn't match"
+}
+
+function test_use_repo_remap_local_name_taken() {
+  cat > MODULE.bazel <<EOF
+ext = use_extension("@foo//:e.bzl", "e")
+use_repo(ext, foo = "a", qux = "b")
+EOF
+  cp MODULE.bazel MODULE.bazel.expected
+
+  # qux already refers to b, so the add fails and the preceding remove isn't written either.
+  ERROR=2 run_with_current_workspace "$buildozer" 'use_repo_remove ext a' 'use_repo_add ext qux=a' //MODULE.bazel:all
+  assert_err '"qux" already refers to repository "b"'
+  diff -u MODULE.bazel.expected MODULE.bazel || fail "Output didn't match"
+}
+
 function test_use_repo_remove() {
   cat > MODULE.bazel <<EOF
 module(
@@ -2421,6 +2588,35 @@ EOF
   diff -u MODULE.bazel.expected MODULE.bazel || fail "File was changed"
   diff -u MODULE.bazel.expected.stdout stdout || fail "Output didn't match"
   diff -u MODULE.bazel.expected.stderr stderr || fail "Error output didn't match"
+}
+
+function test_disable_symlink_safety() {
+  if [[ "$(uname -s)" != "Linux" ]]; then
+    return
+  fi
+  outside="$TEST_TMPDIR/outside_$$"
+  mkdir -p "$outside"
+  cat > "$outside/BUILD" <<EOF
+go_library(
+    name = "edit",
+)
+EOF
+  mkdir -p "$PKG"
+  rm -f "$PKG/BUILD"
+  ln -s "$outside/BUILD" "$PKG/BUILD"
+
+  # Without -disable_symlink_safety, should fail
+  ERROR=2
+  run_with_current_workspace "$buildozer --buildifier=" 'add deps //dep' '//pkg:edit'
+
+  # With -disable_symlink_safety, should succeed
+  ERROR=0
+  run_with_current_workspace "$buildozer --buildifier= -disable_symlink_safety" 'add deps //dep' '//pkg:edit'
+  if ! grep "//dep" "$outside/BUILD" > /dev/null; then
+    fail "Target file was not modified when -disable_symlink_safety was used"
+  fi
+  rm -f "$PKG/BUILD"
+  rm -rf "$outside"
 }
 
 run_suite "buildozer tests"

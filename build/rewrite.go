@@ -25,8 +25,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/bazelbuild/buildtools/labels"
-	"github.com/bazelbuild/buildtools/tables"
+	"github.com/bazel-contrib/buildtools/v10/labels"
+	"github.com/bazel-contrib/buildtools/v10/tables"
 )
 
 // DisableRewrites disables certain rewrites (for debugging).
@@ -111,8 +111,8 @@ func rewriteSetContains(w *Rewriter, name string) bool {
 // Each rewrite function can be either applied for BUILD files, other files (such as .bzl),
 // or all files.
 const (
-	scopeDefault = TypeDefault | TypeBzl                  // .bzl and generic Starlark files
-	scopeBuild   = TypeBuild | TypeWorkspace | TypeModule // BUILD, WORKSPACE, and MODULE files
+	scopeDefault = TypeDefault | TypeBzl                                          // .bzl and generic Starlark files
+	scopeBuild   = TypeBuild | TypeWorkspace | TypeModule | TypeRepo | TypeVendor // BUILD, WORKSPACE, MODULE, REPO, and VENDOR files
 	scopeBoth    = scopeDefault | scopeBuild
 )
 
@@ -672,7 +672,7 @@ func sortStringExprs(list []Expr) []Expr {
 			}
 		}
 
-		var chunk []stringSortKey
+		chunk := make([]stringSortKey, 0, j-i)
 		for index, x := range list[i:j] {
 			chunk = append(chunk, makeSortKey(index, x.(*StringExpr)))
 		}
@@ -1421,7 +1421,16 @@ func editFloats(f *File, _ *Rewriter) {
 			// Invalid float, skip rewriting.
 			return
 		}
-		l.Token = parts[0] + "e" + strings.TrimLeft(parts[1], "0+")
+		exp := strings.TrimLeft(parts[1], "0+")
+		if exp == "" {
+			if !strings.Contains(parts[1], "0") {
+				// Invalid float without exponent digits, skip rewriting.
+				return
+			}
+			// An exponent of zero, such as in 1.5e0 or 1.5e+00, must keep its digit.
+			exp = "0"
+		}
+		l.Token = parts[0] + "e" + exp
 	})
 }
 
