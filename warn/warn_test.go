@@ -370,10 +370,10 @@ cc_library(name = "x")
 	findings := FileWarnings(f, []string{"native-cc-library"}, nil, ModeSuggest, testFileReader)
 	want := []Replacement{
 		{
-			Start: 31,
-			End:   31,
-			Content: `load("@rules_cc//cc:cc_library.bzl", "cc_library")
-`,
+			Start: 7,
+			End:   7,
+			Content: `rules_cc//cc:cc_library.bzl", "cc_library")
+load("@`,
 		},
 	}
 

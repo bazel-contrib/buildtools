@@ -397,7 +397,7 @@ func formatWithFix(f *build.File, replacements *[]LinterReplacement) string {
 		defer func() { *r.Old = old }()
 	}
 
-	return string(build.Format(f))
+	return string(build.FormatWithoutRewriting(f))
 }
 
 // calculateDifference compares two file contents and returns a replacement in the form of
