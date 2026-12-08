@@ -202,7 +202,12 @@ The output format is the following:
                     "actionable": true,
                     "autoFixable": true,
                     "message": "The \"/\" operator for integer division is deprecated in favor of \"//\".",
-                    "url": "https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#integer-division"
+                    "url": "https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#integer-division",
+                    "replacement": {     // suggest to insert a slash at byte position 7
+                        "startByte": 7,  // start of the region to delete, measured in bytes
+                        "endByte": 7,    // end of the region to delete, measured in bytes
+                        "newText": "/"   // text to insert instead
+                    }
                 }
             ]
         },
