@@ -408,7 +408,7 @@ load("//foo/bar/internal/baz:module.bzl", "b")
 
 b()
 a = 1 / 2
-d = {"b": 2, "a": 1}
+d = {"ê": 2, "é": 1}
 attr.foo(bar, cfg = "data")
 EOF
 
@@ -417,7 +417,7 @@ load("//foo/bar/internal/baz:module.bzl", "b")
 
 b()
 a = 1 // 2
-d = {"b": 2, "a": 1}
+d = {"ê": 2, "é": 1}
 attr.foo(bar)
 EOF
 
@@ -426,7 +426,7 @@ load("//foo/bar/internal/baz:module.bzl", "b")
 
 b()
 a = 1 // 2
-d = {"a": 1, "b": 2}
+d = {"é": 1, "ê": 2}
 attr.foo(bar)
 EOF
 
@@ -435,7 +435,7 @@ load("//foo/bar/internal/baz:module.bzl", "b")
 
 b()
 a = 1 / 2
-d = {"a": 1, "b": 2}
+d = {"é": 1, "ê": 2}
 attr.foo(bar)
 EOF
 
@@ -444,7 +444,7 @@ load("//foo/bar/internal/baz:module.bzl", "b")
 
 b()
 a = 1 / 2
-d = {"b": 2, "a": 1}
+d = {"ê": 2, "é": 1}
 attr.foo(bar)
 EOF
 
@@ -578,6 +578,26 @@ cat > golden/json_report_golden <<EOF
                 },
                 {
                     "start": {
+                        "line": 5,
+                        "column": 14
+                    },
+                    "end": {
+                        "line": 5,
+                        "column": 20
+                    },
+                    "category": "unsorted-dict-items",
+                    "actionable": true,
+                    "autoFixable": true,
+                    "message": "Dictionary items are out of their lexicographical order.",
+                    "url": "https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#unsorted-dict-items",
+                    "replacement": {
+                        "startByte": 68,
+                        "endByte": 83,
+                        "newText": "é\": 1, \"ê\": 2"
+                    }
+                },
+                {
+                    "start": {
                         "line": 6,
                         "column": 15
                     },
@@ -591,8 +611,8 @@ cat > golden/json_report_golden <<EOF
                     "message": "cfg = \"data\" for attr definitions has no effect and should be removed.",
                     "url": "https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#attr-cfg",
                     "replacement": {
-                        "startByte": 95,
-                        "endByte": 109,
+                        "startByte": 97,
+                        "endByte": 111,
                         "newText": ""
                     }
                 }
@@ -923,7 +943,7 @@ EOF
 
 cd test_dir/json
 
-$buildifier --mode=check --format=json --lint=warn --warnings=-module-docstring -v to_fix.bzl to_fix_2.bzl to_fix_3.bzl to_fix_4.bzl > json_report
+$buildifier --mode=check --format=json --lint=warn --warnings=-module-docstring,+unsorted-dict-items -v to_fix.bzl to_fix_2.bzl to_fix_3.bzl to_fix_4.bzl > json_report
 diff -u json_report ../../golden/json_report_golden || die "$1: wrong console output for --mode=check --format=json --lint=warn with many files"
 
 $buildifier --mode=check --format=json --lint=warn --warnings=-module-docstring -v to_fix_4.bzl > json_report
