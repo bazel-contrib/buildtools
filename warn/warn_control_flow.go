@@ -970,6 +970,10 @@ func findUninitializedVariables(stmts []build.Expr, previouslyInitialized map[st
 				// Don't traverse into nested def statements
 				return &build.StopTraversalError{}
 			case *build.AssignExpr:
+				if expr.Op != "=" {
+					// An augmented assignment like `a += b` reads `a` before assigning it.
+					break
+				}
 				for _, ident := range bzlenv.CollectLValues(expr.LHS) {
 					lValues[ident] = true
 				}
