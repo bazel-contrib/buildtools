@@ -1832,4 +1832,27 @@ def f():
 `,
 		[]string{},
 		scopeEverywhere)
+
+	checkFindings(t, "uninitialized", `
+def foo(y):
+  if y:
+    x = [1]
+  x += [2]
+  return x
+`,
+		[]string{
+			":4: Variable \"x\" may not have been initialized.",
+		},
+		scopeEverywhere)
+
+	checkFindings(t, "uninitialized", `
+def foo(y):
+  x = []
+  if y:
+    x += [1]
+  x += [2]
+  return x
+`,
+		[]string{},
+		scopeEverywhere)
 }
