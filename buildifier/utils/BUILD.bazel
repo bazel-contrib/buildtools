@@ -12,6 +12,7 @@ go_library(
     visibility = ["//buildifier:__subpackages__"],
     deps = [
         "//build",
+        "//buildifier/internal/expand",
         "//warn",
     ],
 )

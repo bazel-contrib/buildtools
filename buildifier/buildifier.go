@@ -28,6 +28,7 @@ import (
 
 	"github.com/bazel-contrib/buildtools/v10/build"
 	"github.com/bazel-contrib/buildtools/v10/buildifier/config"
+	"github.com/bazel-contrib/buildtools/v10/buildifier/internal/expand"
 	"github.com/bazel-contrib/buildtools/v10/buildifier/utils"
 	"github.com/bazel-contrib/buildtools/v10/differ"
 	"github.com/bazel-contrib/buildtools/v10/file"
@@ -192,7 +193,7 @@ func (b *buildifier) run(args []string) int {
 		files := args
 		if b.config.Recursive {
 			var err error
-			files, err = utils.ExpandDirectories(&args)
+			files, err = expand.Directories(args, b.config.RespectIgnores)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "buildifier: %v\n", err)
 				return 3

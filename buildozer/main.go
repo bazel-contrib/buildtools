@@ -61,7 +61,8 @@ var (
 
 	shortenLabelsFlag    = flag.Bool("shorten_labels", true, "convert added labels to short form, e.g. //foo:bar => :bar")
 	deleteWithComments   = flag.Bool("delete_with_comments", true, "If a list attribute should be deleted even if there is a comment attached to it")
-	respectBazelignore   = flag.Bool("respect_bazelignore", true, "use .bazelignore file for ignoring paths")
+	respectIgnores       = flag.Bool("respect_ignores", true, "when expanding '...' patterns, skip directories listed in .bazelignore and in ignore_directories() in REPO.bazel")
+	respectBazelignore   = flag.Bool("respect_bazelignore", true, "deprecated: use -respect_ignores")
 	disableSymlinkSafety = flag.Bool("disable_symlink_safety", false, "per default Buildozer will not write to symlinks pointing outside of the Bazel workspace. Setting this to true will disable this behavior")
 )
 
@@ -82,6 +83,15 @@ func stringList(name, help string) func() []string {
 func main() {
 	flag.Var(&commandsFiles, "f", "file name(s) to read commands from, use '-' for stdin (format:|-separated command line arguments to buildozer, excluding flags)")
 	flag.Parse()
+
+	setFlags := make(map[string]bool)
+	flag.Visit(func(f *flag.Flag) { setFlags[f.Name] = true })
+	if setFlags["respect_bazelignore"] {
+		fmt.Fprintln(os.Stderr, "buildozer: warning: -respect_bazelignore is deprecated, use -respect_ignores instead")
+		if !setFlags["respect_ignores"] {
+			*respectIgnores = *respectBazelignore
+		}
+	}
 
 	if *version {
 		fmt.Printf("buildozer version: %s \n", buildVersion)
@@ -122,7 +132,7 @@ func main() {
 		EditVariables:        *editVariables,
 		IsPrintingProto:      *isPrintingProto,
 		IsPrintingJSON:       *isPrintingJSON,
-		RespectBazelignore:   *respectBazelignore,
+		RespectBazelignore:   *respectIgnores,
 		DisableSymlinkSafety: *disableSymlinkSafety,
 	}
 	os.Exit(edit.Buildozer(opts, flag.Args()))

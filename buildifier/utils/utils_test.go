@@ -17,151 +17,48 @@ limitations under the License.
 package utils
 
 import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"sort"
 	"testing"
 )
 
-func TestIsStarlarkFile(t *testing.T) {
-	tests := []struct {
-		filename string
-		ok       bool
-	}{
-		{
-			filename: "BUILD",
-			ok:       true,
-		},
-		{
-			filename: "BUILD.bazel",
-			ok:       true,
-		},
-		{
-			filename: "BUILD.oss",
-			ok:       true,
-		},
-		{
-			filename: "BUILD.foo.bazel",
-			ok:       true,
-		},
-		{
-			filename: "BUILD.foo.oss",
-			ok:       true,
-		},
-		{
-			filename: "build.foo.bazel",
-			ok:       true,
-		},
-		{
-			filename: "foo.BUILD.bazel",
-			ok:       true,
-		},
-		{
-			filename: "foo.BUILD",
-			ok:       true,
-		},
-		{
-			filename: "build.foo.oss",
-			ok:       false,
-		},
-		{
-			filename: "build.oss",
-			ok:       false,
-		},
-		{
-			filename: "WORKSPACE",
-			ok:       true,
-		},
-		{
-			filename: "WORKSPACE.bazel",
-			ok:       true,
-		},
-		{
-			filename: "WORKSPACE.oss",
-			ok:       true,
-		},
-		{
-			filename: "WORKSPACE.foo.bazel",
-			ok:       true,
-		},
-		{
-			filename: "WORKSPACE.foo.oss",
-			ok:       true,
-		},
-		{
-			filename: "workspace.foo.bazel",
-			ok:       true,
-		},
-		{
-			filename: "workspace.foo.oss",
-			ok:       false,
-		},
-		{
-			filename: "workspace.oss",
-			ok:       false,
-		},
-		{
-			filename: "build.gradle",
-			ok:       false,
-		},
-		{
-			filename: "workspace.xml",
-			ok:       false,
-		},
-		{
-			filename: "foo.bzl",
-			ok:       true,
-		},
-		{
-			filename: "foo.BZL",
-			ok:       false,
-		},
-		{
-			filename: "build.bzl",
-			ok:       true,
-		},
-		{
-			filename: "workspace.sky",
-			ok:       true,
-		},
-		{
-			filename: "foo.star",
-			ok:       true,
-		},
-		{
-			filename: "foo.bar",
-			ok:       false,
-		},
-		{
-			filename: "foo.build",
-			ok:       false,
-		},
-		{
-			filename: "foo.workspace",
-			ok:       false,
-		},
-		{
-			filename: "MODULE.bazel",
-			ok:       true,
-		},
-		{
-			filename: "my.MODULE.bazel",
-			ok:       true,
-		},
-		{
-			filename: "MODULE.bazel.other",
-			ok:       false,
-		},
-		{
-			filename: "foo.bazel",
-			ok:       true,
-		},
-		{
-			filename: "REPO.bazel",
-			ok:       true,
-		},
+func TestExpandDirectoriesIncludesIgnoredDirectories(t *testing.T) {
+	tmp := t.TempDir()
+	for name, content := range map[string]string{
+		"MODULE.bazel":  "",
+		".bazelignore":  "ignored\n",
+		"BUILD":         "",
+		"ignored/BUILD": "",
+	} {
+		path := filepath.Join(tmp, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+			t.Fatal(err)
+		}
 	}
 
-	for _, tc := range tests {
-		if isStarlarkFile(tc.filename) != tc.ok {
-			t.Errorf("Wrong result for %q, want %t", tc.filename, tc.ok)
+	// ExpandDirectories predates support for ignored directories and keeps
+	// its original behavior of searching every directory.
+	args := []string{tmp}
+	files, err := ExpandDirectories(&args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := []string{}
+	for _, f := range files {
+		rel, err := filepath.Rel(tmp, f)
+		if err != nil {
+			t.Fatal(err)
 		}
+		got = append(got, filepath.ToSlash(rel))
+	}
+	sort.Strings(got)
+	want := []string{"BUILD", "MODULE.bazel", "ignored/BUILD"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("ExpandDirectories(%q) = %q, want %q", args, got, want)
 	}
 }

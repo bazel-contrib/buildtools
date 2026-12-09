@@ -60,7 +60,7 @@ type Options struct {
 	IsPrintingJSON       bool      // output serialized devtools.buildozer.Output json instead of human-readable strings
 	OutWriter            io.Writer // where to write normal output (`os.Stdout` will be used if not specified)
 	ErrWriter            io.Writer // where to write error output (`os.Stderr` will be used if not specified)
-	RespectBazelignore   bool      // whether to use .bazelignore file for ignoring paths
+	RespectBazelignore   bool      // whether to skip directories ignored by .bazelignore or REPO.bazel ignore_directories (-respect_ignores). TODO(v11): rename to RespectIgnores.
 	DisableSymlinkSafety bool      // whether to disable symlink safety checks
 }
 
@@ -1426,34 +1426,66 @@ var EditFile = func(fi os.FileInfo, name string) error {
 }
 
 // Given a target, whose package may contain a trailing "/...", returns all
-// existing BUILD file paths which match the package.
-func targetExpressionToBuildFiles(rootDir string, target string, respectBazelignore bool) []string {
+// existing BUILD file paths which match the package. Warnings about the ignore
+// rules are written to warnings.
+func targetExpressionToBuildFiles(rootDir string, target string, respectIgnores bool, warnings io.Writer) ([]string, error) {
 	file, _, _, _ := InterpretLabelForWorkspaceLocation(rootDir, target)
 	if rootDir == "" {
 		var err error
 		if file, err = filepath.Abs(file); err != nil {
-			fmt.Printf("Cannot make path absolute: %s\n", err.Error())
-			os.Exit(1)
+			return nil, fmt.Errorf("cannot make path absolute: %w", err)
 		}
 	}
 
 	suffix := filepath.Join("", "...", "BUILD") // /.../BUILD
 	if !strings.HasSuffix(file, suffix) {
-		return []string{file}
+		return []string{file}, nil
+	}
+	searchDir := strings.TrimSuffix(file, suffix)
+	if !respectIgnores {
+		return findBuildFiles(searchDir, nil), nil
 	}
 
-	var ignoredPrefixes []string
-	if respectBazelignore {
-		ignoredPrefixes = getIgnoredPrefixes(rootDir)
+	// Ignored paths are relative to the workspace root, not to the directory
+	// being searched. Both the root directory and the search directory may be
+	// relative, so make them absolute before comparing them.
+	absRootDir, err := filepath.Abs(rootDir)
+	if err != nil {
+		return nil, fmt.Errorf("cannot make path absolute: %w", err)
 	}
-	return findBuildFiles(strings.TrimSuffix(file, suffix), ignoredPrefixes)
+	absSearchDir, err := filepath.Abs(searchDir)
+	if err != nil {
+		return nil, fmt.Errorf("cannot make path absolute: %w", err)
+	}
+	workspaceRoot, _ := wspace.FindWorkspaceRoot(absRootDir)
+	if workspaceRoot == "" {
+		return findBuildFiles(searchDir, nil), nil
+	}
+	ignoreRules, err := wspace.LoadIgnoreRules(workspaceRoot)
+	if err != nil {
+		return nil, fmt.Errorf("cannot load ignored directories: %w", err)
+	}
+	for _, w := range ignoreRules.Warnings() {
+		fmt.Fprintf(warnings, "warning: %s\n", w)
+	}
+	return findBuildFiles(searchDir, func(path string) bool {
+		rel, err := filepath.Rel(searchDir, path)
+		if err != nil {
+			return false
+		}
+		return ignoreRules.IsIgnoredPath(workspaceRoot, filepath.Join(absSearchDir, rel))
+	}), nil
 }
 
 // Given a root directory, returns all "BUILD" files in that subtree recursively.
-// ignoredPrefixes are path prefixes to ignore (if a path matches any of these prefixes,
-// it will be skipped along with its subdirectories).
-func findBuildFiles(rootDir string, ignoredPrefixes []string) []string {
+// Directories for which isIgnored (which may be nil) returns true are skipped
+// along with their contents, including the root directory itself. Like Bazel,
+// ignore rules apply only to directories, so files are never skipped directly.
+func findBuildFiles(rootDir string, isIgnored func(path string) bool) []string {
 	var buildFiles []string
+	if isIgnored != nil && isIgnored(rootDir) {
+		return buildFiles
+	}
 	searchDirs := []string{rootDir}
 
 	for len(searchDirs) != 0 {
@@ -1469,12 +1501,10 @@ func findBuildFiles(rootDir string, ignoredPrefixes []string) []string {
 		for _, dirFile := range dirFiles {
 			fullPath := filepath.Join(dir, dirFile.Name())
 
-			if shouldIgnorePath(fullPath, rootDir, ignoredPrefixes) {
-				continue
-			}
-
 			if dirFile.IsDir() {
-				searchDirs = append(searchDirs, fullPath)
+				if isIgnored == nil || !isIgnored(fullPath) {
+					searchDirs = append(searchDirs, fullPath)
+				}
 			} else {
 				for _, buildFileName := range BuildFileNames {
 					if dirFile.Name() == buildFileName {
@@ -1486,58 +1516,6 @@ func findBuildFiles(rootDir string, ignoredPrefixes []string) []string {
 	}
 
 	return buildFiles
-}
-
-// getIgnoredPrefixes returns a list of ignored prefixes from the .bazelignore file in the root directory.
-// It returns an empty list if the file does not exist.
-func getIgnoredPrefixes(rootDir string) []string {
-	bazelignorePath := filepath.Join(rootDir, ".bazelignore")
-	ignoredPaths := []string{}
-
-	data, err := os.ReadFile(bazelignorePath)
-	if err != nil {
-		return ignoredPaths
-	}
-
-	scanner := bufio.NewScanner(bytes.NewReader(data))
-	lineNum := 0
-
-	for scanner.Scan() {
-		lineNum++
-		line := strings.TrimSpace(scanner.Text())
-
-		// Skip empty lines, comments, and absolute paths
-		// Bazel will error out if there are any absolute paths in the .bazelignore file.
-		if line == "" || strings.HasPrefix(line, "#") || path.IsAbs(line) {
-			continue
-		}
-
-		ignoredPaths = append(ignoredPaths, path.Clean(line))
-	}
-
-	return ignoredPaths
-}
-
-// shouldIgnorePath returns true if the path should be ignored based on the list of ignored prefixes.
-func shouldIgnorePath(path string, rootDir string, ignoredPrefixes []string) bool {
-	if len(ignoredPrefixes) == 0 {
-		return false
-	}
-
-	rel, err := filepath.Rel(rootDir, path)
-	if err != nil {
-		return false
-	}
-	// Normalize path separators to forward slashes
-	rel = filepath.ToSlash(rel)
-
-	for _, prefix := range ignoredPrefixes {
-		// Check if the path exactly matches the prefix or if it's a subdirectory of the prefix.
-		if rel == prefix || strings.HasPrefix(rel, prefix+"/") {
-			return true
-		}
-	}
-	return false
 }
 
 // appendCommands adds the given commands to be applied to each of the given targets
@@ -1559,7 +1537,10 @@ func appendCommands(opts *Options, commandMap map[string][]commandsForTarget, ar
 		if label := labels.Parse(target); label.Package == stdinPackageName {
 			buildFiles = []string{stdinPackageName}
 		} else {
-			buildFiles = targetExpressionToBuildFiles(opts.RootDir, target, opts.RespectBazelignore)
+			buildFiles, err = targetExpressionToBuildFiles(opts.RootDir, target, opts.RespectBazelignore, opts.ErrWriter)
+			if err != nil {
+				return err
+			}
 		}
 
 		for _, file := range buildFiles {

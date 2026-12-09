@@ -133,6 +133,7 @@ go_library(
     deps = [
         "//build",
         "//buildifier/config",
+        "//buildifier/internal/expand",
         "//buildifier/utils",
         "//differ",
         "//file",
