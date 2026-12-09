@@ -177,6 +177,26 @@ depset:<baz | depset:<s>>
 `)
 }
 
+func TestIntFloatOperators(t *testing.T) {
+	checkTypes(t, `
+i = 1
+f = 1.5
+
+i * f
+f * i
+i + 2.0
+i / f
+`, `
+i = int:<1>
+f = float:<1.5>
+
+float:<int:<i> * float:<f>>
+float:<float:<f> * int:<i>>
+float:<int:<i> + float:<2.0>>
+float:<int:<i> / float:<f>>
+`)
+}
+
 func TestPercentOperator(t *testing.T) {
 	checkTypes(t, `
 n = 3

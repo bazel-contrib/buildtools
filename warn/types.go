@@ -161,6 +161,10 @@ func DetectTypes(f *build.File) map[build.Expr]Type {
 				// preserve the type
 				if t, ok := result[node.X]; ok {
 					nodeType = t
+					if t == Int && result[node.Y] == Float {
+						// Arithmetic on an int and a float gives a float, e.g. `2 * 1.5`.
+						nodeType = Float
+					}
 				} else if t, ok := result[node.Y]; ok {
 					if node.Op != "%" || t == String {
 						// The percent operator is special because it can be applied to to arguments of

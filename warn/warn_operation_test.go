@@ -55,6 +55,18 @@ c /= d
 			":11: The \"/=\" operator for integer division is deprecated in favor of \"//=\".",
 		},
 		scopeEverywhere)
+
+	checkFindings(t, "integer-division", `
+a = 1
+c = 1.0
+
+e = a * c / a
+f = 1 / 2.0 / 3
+
+a /= a * c
+`,
+		[]string{},
+		scopeEverywhere)
 }
 
 func TestDictionaryConcatenation(t *testing.T) {
