@@ -44,3 +44,31 @@ d = {
     "a",
   ],
 }
+
+# buildifier: keep sorted
+w = [
+  "b",
+  "b",
+  # comment
+  "d",
+  "c",
+]
+
+e = {
+  # keep sorted
+  "key": [
+    "b",
+    "b",
+    # comment
+    "d",
+    "c",
+  ],
+}
+
+v = [  # buildifier: keep sorted
+  "b",
+  "b",
+  # comment
+  "d",
+  "c",
+]

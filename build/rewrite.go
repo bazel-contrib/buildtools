@@ -697,6 +697,8 @@ func sortStringExprs(list []Expr) []Expr {
 				list[i+offset] = key.x
 			}
 			list = append(list[:(i+len(chunk))], list[j:]...)
+			// Duplicates may have been removed: the next chunk starts right after this one.
+			j = i + len(chunk)
 		}
 
 		i = j

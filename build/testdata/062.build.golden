@@ -73,3 +73,29 @@ d = {
         "list",
     ],
 }
+
+# buildifier: keep sorted
+w = [
+    "b",
+    # comment
+    "c",
+    "d",
+]
+
+e = {
+    # keep sorted
+    "key": [
+        "b",
+        # comment
+        "c",
+        "d",
+    ],
+}
+
+v = [
+    # buildifier: keep sorted
+    "b",
+    # comment
+    "c",
+    "d",
+]
