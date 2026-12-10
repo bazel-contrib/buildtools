@@ -797,6 +797,19 @@ foo([[], []])
 		scopeEverywhere)
 
 	checkFindings(t, "unused-variable", `
+def group_files(files):
+  groups = {}
+  for file in files:
+    contained_files = groups.setdefault(file.dirname, [])
+    contained_files.append(file)
+  return groups
+
+group_files([])
+`,
+		[]string{},
+		scopeEverywhere)
+
+	checkFindings(t, "unused-variable", `
 def framework_import_impl():
   used_list = []
   unused_list = []
