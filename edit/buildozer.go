@@ -1449,7 +1449,9 @@ func targetExpressionToBuildFiles(rootDir string, target string, respectBazelign
 	return findBuildFiles(strings.TrimSuffix(file, suffix), ignoredPrefixes)
 }
 
-// Given a root directory, returns all "BUILD" files in that subtree recursively.
+// findBuildFiles returns at most one build file per directory recursively under rootDir,
+// choosing the first matching regular file in BuildFileNames order to match
+// InterpretLabelForWorkspaceLocation and rewrite.
 // ignoredPrefixes are path prefixes to ignore (if a path matches any of these prefixes,
 // it will be skipped along with its subdirectories).
 func findBuildFiles(rootDir string, ignoredPrefixes []string) []string {
@@ -1466,6 +1468,8 @@ func findBuildFiles(rootDir string, ignoredPrefixes []string) []string {
 			continue
 		}
 
+		bestBuildFile := ""
+		bestPriority := len(BuildFileNames)
 		for _, dirFile := range dirFiles {
 			fullPath := filepath.Join(dir, dirFile.Name())
 
@@ -1476,12 +1480,19 @@ func findBuildFiles(rootDir string, ignoredPrefixes []string) []string {
 			if dirFile.IsDir() {
 				searchDirs = append(searchDirs, fullPath)
 			} else {
-				for _, buildFileName := range BuildFileNames {
-					if dirFile.Name() == buildFileName {
-						buildFiles = append(buildFiles, fullPath)
+				for i := 0; i < bestPriority; i++ {
+					if dirFile.Name() == BuildFileNames[i] {
+						if wspace.IsRegularFile(fullPath) {
+							bestPriority = i
+							bestBuildFile = fullPath
+						}
+						break
 					}
 				}
 			}
+		}
+		if bestBuildFile != "" {
+			buildFiles = append(buildFiles, bestBuildFile)
 		}
 	}
 
