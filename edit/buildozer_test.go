@@ -397,6 +397,212 @@ func TestAppendCommands(t *testing.T) {
 	}
 }
 
+func newTempWorkspace(t *testing.T, dirs, files []string) string {
+	t.Helper()
+	tmp, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatalf("filepath.EvalSymlinks() failed: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(tmp, "WORKSPACE"), nil, 0644); err != nil {
+		t.Fatalf("os.WriteFile(WORKSPACE) failed: %v", err)
+	}
+	for _, dir := range dirs {
+		if err := os.MkdirAll(filepath.Join(tmp, filepath.FromSlash(dir)), 0755); err != nil {
+			t.Fatalf("os.MkdirAll(%q) failed: %v", dir, err)
+		}
+	}
+	for _, rel := range files {
+		full := filepath.Join(tmp, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0755); err != nil {
+			t.Fatalf("os.MkdirAll(%q) failed: %v", filepath.Dir(full), err)
+		}
+		if err := os.WriteFile(full, nil, 0644); err != nil {
+			t.Fatalf("os.WriteFile(%q) failed: %v", rel, err)
+		}
+	}
+	return tmp
+}
+
+func TestFindBuildFilesPrecedence(t *testing.T) {
+	tests := []struct {
+		name           string
+		buildFileNames [3]string
+		dirs           []string
+		files          []string
+		want           []string
+	}{
+		{
+			name:           "build_bazel_first_all_present",
+			buildFileNames: [3]string{"BUILD.bazel", "BUILD", "BUCK"},
+			files:          []string{"pkg/BUILD", "pkg/BUILD.bazel", "pkg/BUCK"},
+			want:           []string{"pkg/BUILD.bazel"},
+		},
+		{
+			name:           "build_first_all_present",
+			buildFileNames: [3]string{"BUILD", "BUILD.bazel", "BUCK"},
+			files:          []string{"pkg/BUILD", "pkg/BUILD.bazel", "pkg/BUCK"},
+			want:           []string{"pkg/BUILD"},
+		},
+		{
+			name:           "build_bazel_first_fallback_to_second",
+			buildFileNames: [3]string{"BUILD.bazel", "BUILD", "BUCK"},
+			files:          []string{"pkg/BUILD", "pkg/BUCK"},
+			want:           []string{"pkg/BUILD"},
+		},
+		{
+			name:           "build_first_fallback_to_second",
+			buildFileNames: [3]string{"BUILD", "BUILD.bazel", "BUCK"},
+			files:          []string{"pkg/BUILD.bazel", "pkg/BUCK"},
+			want:           []string{"pkg/BUILD.bazel"},
+		},
+		{
+			name:           "fallback_non_alphabetical",
+			buildFileNames: [3]string{"BUILD.bazel", "BUCK", "BUILD"},
+			files:          []string{"pkg/BUILD", "pkg/BUCK"},
+			want:           []string{"pkg/BUCK"},
+		},
+		{
+			name:           "per_directory_selection_and_build_subdir",
+			buildFileNames: [3]string{"BUILD.bazel", "BUILD", "BUCK"},
+			dirs:           []string{"with_dir/BUILD.bazel"},
+			files: []string{
+				"all/BUILD",
+				"all/BUILD.bazel",
+				"fallback/BUILD",
+				"fallback/BUCK",
+				"with_dir/BUILD",
+			},
+			want: []string{
+				"all/BUILD.bazel",
+				"fallback/BUILD",
+				"with_dir/BUILD",
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			orig := BuildFileNames
+			t.Cleanup(func() { BuildFileNames = orig })
+			BuildFileNames = tc.buildFileNames
+
+			tmp := newTempWorkspace(t, tc.dirs, tc.files)
+			got := findBuildFiles(tmp, nil)
+
+			gotCounts := make(map[string]int, len(got))
+			for _, f := range got {
+				gotCounts[f]++
+			}
+			wantCounts := make(map[string]int, len(tc.want))
+			for _, rel := range tc.want {
+				wantCounts[filepath.Join(tmp, filepath.FromSlash(rel))]++
+			}
+			if diff := cmp.Diff(wantCounts, gotCounts); diff != "" {
+				t.Errorf("findBuildFiles(%q, nil) with BuildFileNames=%v, dirs=%q, files=%q mismatch (-want +got):\n%s", tmp, tc.buildFileNames, tc.dirs, tc.files, diff)
+			}
+		})
+	}
+}
+
+func TestFindBuildFilesSymlinkPrecedence(t *testing.T) {
+	tests := []struct {
+		name          string
+		symlinkTarget string
+		want          string
+	}{
+		{
+			name:          "symlink_to_regular_file_wins",
+			symlinkTarget: "real_build",
+			want:          "pkg/BUILD.bazel",
+		},
+		{
+			name:          "symlink_to_dir_falls_back",
+			symlinkTarget: "target_dir",
+			want:          "pkg/BUILD",
+		},
+		{
+			name:          "dangling_symlink_falls_back",
+			symlinkTarget: "does_not_exist",
+			want:          "pkg/BUILD",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			orig := BuildFileNames
+			t.Cleanup(func() { BuildFileNames = orig })
+			BuildFileNames = [3]string{"BUILD.bazel", "BUILD", "BUCK"}
+
+			tmp := newTempWorkspace(t, []string{"target_dir"}, []string{"real_build", "pkg/BUILD"})
+			target := filepath.Join(tmp, filepath.FromSlash(tc.symlinkTarget))
+			link := filepath.Join(tmp, "pkg", "BUILD.bazel")
+			if err := os.Symlink(target, link); err != nil {
+				if runtime.GOOS == "windows" {
+					t.Skipf("os.Symlink() unsupported: %v", err)
+				}
+				t.Fatalf("os.Symlink(%q, %q) failed: %v", target, link, err)
+			}
+
+			got := findBuildFiles(tmp, nil)
+			want := []string{filepath.Join(tmp, filepath.FromSlash(tc.want))}
+			if diff := cmp.Diff(want, got); diff != "" {
+				t.Errorf("findBuildFiles(%q, nil) with symlink -> %q mismatch (-want +got):\n%s", tmp, tc.symlinkTarget, diff)
+			}
+		})
+	}
+}
+
+func TestAppendCommandsExplicitAndWildcard(t *testing.T) {
+	tests := []struct {
+		name           string
+		buildFileNames [3]string
+		wantFile       string
+	}{
+		{
+			name:           "build_bazel_first",
+			buildFileNames: [3]string{"BUILD.bazel", "BUILD", "BUCK"},
+			wantFile:       "pkg/BUILD.bazel",
+		},
+		{
+			name:           "build_first",
+			buildFileNames: [3]string{"BUILD", "BUILD.bazel", "BUCK"},
+			wantFile:       "pkg/BUILD",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			orig := BuildFileNames
+			t.Cleanup(func() { BuildFileNames = orig })
+			BuildFileNames = tc.buildFileNames
+
+			tmp := newTempWorkspace(t, nil, []string{"pkg/BUILD", "pkg/BUILD.bazel"})
+			opts := NewOpts()
+			opts.RootDir = tmp
+			commandsByFile := make(map[string][]commandsForTarget)
+
+			explicitArgs := []string{"add deps //dep:a", "//pkg:main"}
+			if err := appendCommands(opts, commandsByFile, explicitArgs); err != nil {
+				t.Fatalf("explicit appendCommands(%q) failed: %v", explicitArgs, err)
+			}
+			wildcardArgs := []string{"add tags foo", "//...:__pkg__"}
+			if err := appendCommands(opts, commandsByFile, wildcardArgs); err != nil {
+				t.Fatalf("wildcard appendCommands(%q) failed: %v", wildcardArgs, err)
+			}
+
+			want := map[string][]commandsForTarget{
+				filepath.Join(tmp, filepath.FromSlash(tc.wantFile)): {
+					{target: "//pkg:main", commands: []command{{tokens: []string{"add", "deps", "//dep:a"}}}},
+					{target: "//...:__pkg__", commands: []command{{tokens: []string{"add", "tags", "foo"}}}},
+				},
+			}
+			if diff := cmp.Diff(want, commandsByFile, cmp.AllowUnexported(commandsForTarget{}, command{})); diff != "" {
+				t.Errorf("appendCommands(%q, %q) with BuildFileNames=%v mismatch (-want +got):\n%s", explicitArgs, wildcardArgs, tc.buildFileNames, diff)
+			}
+		})
+	}
+}
+
 var dictListAddTests = []struct {
 	args      []string
 	buildFile string
