@@ -24,3 +24,51 @@ y = ["not", "sorted", "list"]
   "sorted",
   "list"
 ]
+
+# buildifier: keep sorted
+z = [
+  "sorted",
+  "not",
+  # comment
+  "list",
+  "a",
+]
+
+d = {
+  # keep sorted
+  "key": [
+    "sorted",
+    "not",
+    # comment
+    "list",
+    "a",
+  ],
+}
+
+# buildifier: keep sorted
+w = [
+  "b",
+  "b",
+  # comment
+  "d",
+  "c",
+]
+
+e = {
+  # keep sorted
+  "key": [
+    "b",
+    "b",
+    # comment
+    "d",
+    "c",
+  ],
+}
+
+v = [  # buildifier: keep sorted
+  "b",
+  "b",
+  # comment
+  "d",
+  "c",
+]

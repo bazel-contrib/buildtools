@@ -470,6 +470,9 @@ func sortStringLists(f *File, w *Rewriter) {
 	sortStringList := func(x *Expr) {
 		SortStringList(*x)
 	}
+	forceSortStringList := func(x *Expr) {
+		doSortStringList(*x, true)
+	}
 
 	Walk(f, func(e Expr, stk []Expr) {
 		switch v := e.(type) {
@@ -523,7 +526,7 @@ func sortStringLists(f *File, w *Rewriter) {
 			}
 			// "keep sorted" comment on x = list forces sorting of list.
 			if keepSorted(v) {
-				findAndModifyStrings(&v.RHS, sortStringList)
+				findAndModifyStrings(&v.RHS, forceSortStringList)
 			}
 		case *KeyValueExpr:
 			if disabled("unsafesort") {
@@ -531,7 +534,7 @@ func sortStringLists(f *File, w *Rewriter) {
 			}
 			// "keep sorted" before key: list also forces sorting of list.
 			if keepSorted(v) {
-				findAndModifyStrings(&v.Value, sortStringList)
+				findAndModifyStrings(&v.Value, forceSortStringList)
 			}
 		case *ListExpr:
 			if disabled("unsafesort") {
@@ -593,6 +596,12 @@ func deduplicateStringExprs(list []Expr) []Expr {
 // The list is broken by non-strings and by blank lines and comments into chunks.
 // Each chunk is sorted in place.
 func SortStringList(x Expr) {
+	doSortStringList(x, false)
+}
+
+// doSortStringList is like SortStringList. If forceSort is true, the list is
+// sorted even if it contains comments, as if it was marked with "keep sorted".
+func doSortStringList(x Expr, forceSort bool) {
 	list, ok := x.(*ListExpr)
 	if !ok || len(list.List) < 2 {
 		return
@@ -603,7 +612,7 @@ func SortStringList(x Expr) {
 		return
 	}
 
-	forceSort := keepSorted(list) || keepSorted(list.List[0])
+	forceSort = forceSort || keepSorted(list) || keepSorted(list.List[0])
 
 	// TODO(bazel-team): Decide how to recognize lists that cannot
 	// be sorted. Avoiding all lists with comments avoids sorting
@@ -688,6 +697,8 @@ func sortStringExprs(list []Expr) []Expr {
 				list[i+offset] = key.x
 			}
 			list = append(list[:(i+len(chunk))], list[j:]...)
+			// Duplicates may have been removed: the next chunk starts right after this one.
+			j = i + len(chunk)
 		}
 
 		i = j
