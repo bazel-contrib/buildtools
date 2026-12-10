@@ -459,6 +459,22 @@ func extractIdentsFromStmt(stmt build.Expr, mutatingReceiversCountAsUsed map[str
 	return assigned, used
 }
 
+func isSetdefaultCall(expr build.Expr) bool {
+	for {
+		paren, ok := expr.(*build.ParenExpr)
+		if !ok {
+			break
+		}
+		expr = paren.X
+	}
+	call, ok := expr.(*build.CallExpr)
+	if !ok {
+		return false
+	}
+	method, ok := call.X.(*build.DotExpr)
+	return ok && method.Name == "setdefault"
+}
+
 // unusedVariableCheck checks for unused variables inside a given node `stmt` (either *build.File or
 // *build.DefStmt) and variables that are used in the current scope or subscopes,
 // but not defined here.
@@ -630,8 +646,17 @@ func unusedVariableCheck(f *build.File, root build.Expr) (map[string]bool, []*Li
 				}
 				delete(mutatingReceiversCountAsUsed, symbol.Name)
 			}
-			if forStmt, ok := expr.(*build.ForStmt); ok {
-				for _, lValue := range bzlenv.CollectLValues(forStmt.Vars) {
+			switch stmt := expr.(type) {
+			case *build.AssignExpr:
+				// setdefault returns the value stored in the dictionary, so a
+				// mutating call on the assigned variable can change the dictionary.
+				if stmt.Op == "=" && isSetdefaultCall(stmt.RHS) {
+					if lhs, _ := build.GetParamIdent(stmt.LHS); lhs != nil {
+						mutatingReceiversCountAsUsed[lhs.Name] = true
+					}
+				}
+			case *build.ForStmt:
+				for _, lValue := range bzlenv.CollectLValues(stmt.Vars) {
 					if newlyDefinedSymbols[lValue.Name] == lValue {
 						mutatingReceiversCountAsUsed[lValue.Name] = true
 					}
