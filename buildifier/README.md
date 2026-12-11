@@ -32,6 +32,31 @@ in a directory recursively:
 buildifier -r path/to/dir
 ```
 
+Paths can be excluded from recursive discovery with repeatable `-exclude`
+patterns. Patterns use the syntax of Bazel's `glob()`: `*` and `?` match within a
+single path segment and `**` matches any number of segments. A name starting
+with `.` is only matched by a segment that also starts with `.`, or by a bare
+`*` or `**`. Patterns are
+relative to the root of the workspace that contains each argument and use forward
+slashes on every platform. A pattern matching a directory excludes everything
+below it, and a pattern ending in `/` matches directories only. Exclusions do
+not depend on where the search starts: they also apply to arguments inside an
+excluded directory and to files named explicitly. Buildifier prints a warning
+for each argument it skips this way.
+
+```bash
+buildifier -r -exclude='third_party/**/vendor' -exclude='**/node_modules' .
+```
+
+To also skip directories listed in `.bazelignore` or matched by
+`ignore_directories()` in `REPO.bazel`, pass `-respect_ignores` or set
+`"respectIgnores": true` in `.buildifier.json`. Buildifier reads literal lists or
+tuples of strings passed to `ignore_directories()`. If a pattern requires
+evaluating a Starlark expression, Buildifier reports it before formatting any files.
+
+A workspace nested in another one is subject to the exclusions of both, each
+relative to its own root. Both options only take effect together with `-r`.
+
 Buildifier supports the following file types: `BUILD`, `WORKSPACE`, `.bzl`, and
 default, the latter is reserved for Starlark files buildifier doesn't know about
 (e.g. configuration files for third-party projects that use Starlark). The
