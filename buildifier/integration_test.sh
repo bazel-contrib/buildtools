@@ -536,6 +536,13 @@ foo()
 cc_library(name = "x")
 EOF
 
+# a file with several unused loaded symbols
+cat > test_dir/json/to_fix_6.bzl <<'EOF'
+load("@aaa//:defs.bzl", "a", "b", "c")
+
+a()
+EOF
+
 # not a starlark file
 cat > test_dir/json/foo.bar <<EOF
 this is not a starlark file
@@ -724,6 +731,61 @@ cat > golden/json_report_complex_golden <<'EOF'
                         "startByte": 7,
                         "endByte": 7,
                         "newText": "rules_cc//cc:cc_library.bzl\", \"cc_library\")\nload(\"@"
+                    }
+                }
+            ]
+        }
+    ]
+}
+EOF
+
+cat > golden/json_report_unused_load_golden <<'EOF'
+{
+    "success": false,
+    "files": [
+        {
+            "filename": "to_fix_6.bzl",
+            "formatted": true,
+            "valid": true,
+            "warnings": [
+                {
+                    "start": {
+                        "line": 1,
+                        "column": 31
+                    },
+                    "end": {
+                        "line": 1,
+                        "column": 32
+                    },
+                    "category": "load",
+                    "actionable": true,
+                    "autoFixable": true,
+                    "message": "Loaded symbol \"b\" is unused. Please remove it.\nTo disable the warning, add '@unused' in a comment.\nIf you want to re-export a symbol, use the following pattern:\n\n    load(..., _b = \"b\", ...)\n    b = _b\n",
+                    "url": "https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#load",
+                    "replacement": {
+                        "startByte": 27,
+                        "endByte": 37,
+                        "newText": ""
+                    }
+                },
+                {
+                    "start": {
+                        "line": 1,
+                        "column": 36
+                    },
+                    "end": {
+                        "line": 1,
+                        "column": 37
+                    },
+                    "category": "load",
+                    "actionable": true,
+                    "autoFixable": true,
+                    "message": "Loaded symbol \"c\" is unused. Please remove it.\nTo disable the warning, add '@unused' in a comment.\nIf you want to re-export a symbol, use the following pattern:\n\n    load(..., _c = \"c\", ...)\n    c = _c\n",
+                    "url": "https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#load",
+                    "replacement": {
+                        "startByte": 27,
+                        "endByte": 37,
+                        "newText": ""
                     }
                 }
             ]
@@ -1001,6 +1063,9 @@ diff -u json_report ../../golden/json_report_invalid_file_golden || die "$1: wro
 
 $buildifier --mode=check --format=json --lint=warn --warnings=native-cc-library -v to_fix_5.bzl > json_report
 diff -u json_report ../../golden/json_report_complex_golden || die "$1: wrong console output for --mode=check --format=json --lint=warn with an complex file"
+
+$buildifier --mode=check --format=json --lint=warn --warnings=load -v to_fix_6.bzl > json_report
+diff -u json_report ../../golden/json_report_unused_load_golden || die "$1: wrong console output for --mode=check --format=json --lint=warn with several unused loaded symbols"
 
 $buildifier --mode=check --format=sarif --lint=warn --warnings=-module-docstring -v to_fix.bzl to_fix_2.bzl to_fix_3.bzl to_fix_4.bzl > sarif_report
 diff -u sarif_report ../../golden/sarif_report_golden || die "$1: wrong console output for --mode=check --format=sarif --lint=warn with many files"
