@@ -536,7 +536,6 @@ foo()
 cc_library(name = "x")
 EOF
 
-# a file with several unused loaded symbols
 cat > test_dir/json/to_fix_6.bzl <<'EOF'
 load("@aaa//:defs.bzl", "a", "b", "c")
 
