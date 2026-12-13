@@ -54,6 +54,38 @@ cc_library(srcs = glob(["*.cc"] + ["*.h"] + ["foo.cc"]))
 		scopeBuild|scopeBzl|scopeWorkspace)
 }
 
+func TestBroadGlob(t *testing.T) {
+	checkFindings(t, "broad-glob", `
+filegroup(name = "sources", srcs = glob(["src/*"]))
+glob(exclude = ["*.tmp"], include = ["*"])
+glob(["*.cc"] + [pattern, "data/*", "other/*"])
+glob(["src/*.cc", "src/*.h", "*/test.rs"], exclude = ["*"])
+glob(["**/*", "src/**"])
+glob(patterns)
+other(["*"])
+`, []string{
+		`:1: Glob pattern "src/*" is too broad`,
+		`:2: Glob pattern "*" is too broad`,
+		`:3: Glob pattern "data/*" is too broad`,
+	}, scopeBuild|scopeBzl|scopeWorkspace)
+}
+
+func TestRecursiveGlob(t *testing.T) {
+	checkFindings(t, "recursive-glob", `
+glob(["**/*"])
+glob(include = ["src/*.cc"] + ["src/**/*.h"])
+glob(["src/**"])
+glob(["**"])
+glob(["src/*.cc", "src/*.h", "src/*", "*/test.rs"], exclude = ["**/*"])
+other(["**/*"])
+`, []string{
+		`:1: Glob pattern "**/*" is recursive`,
+		`:2: Glob pattern "src/**/*.h" is recursive`,
+		`:3: Glob pattern "src/**" is recursive`,
+		`:4: Glob pattern "**" is recursive`,
+	}, scopeBuild|scopeBzl|scopeWorkspace)
+}
+
 func TestNativeInBuildFiles(t *testing.T) {
 	checkFindingsAndFix(t, "native-build", `
 native.package("foo")
