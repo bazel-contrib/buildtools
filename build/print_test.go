@@ -587,6 +587,28 @@ func TestPrintDefWithGeneratedParameter(t *testing.T) {
 	}
 }
 
+func TestPrintSkipsNilListElements(t *testing.T) {
+	const want = "f(\n    a,\n    b,\n    c,\n)\n"
+	a, b, c := &Ident{Name: "a"}, &Ident{Name: "b"}, &Ident{Name: "c"}
+	for _, list := range [][]Expr{
+		{a, b, c},
+		{nil, a, b, c},
+		{a, nil, b, c},
+		{a, b, c, nil},
+		{nil, a, nil, b, nil, c, nil},
+	} {
+		call := &CallExpr{X: &Ident{Name: "f"}, List: list}
+		orig := append([]Expr(nil), list...)
+		got := Format(&File{Type: TypeBuild, Stmt: []Expr{call}})
+		if string(got) != want {
+			testutils.Tdiff(t, []byte(want), got)
+		}
+		if !reflect.DeepEqual(call.List, orig) {
+			t.Errorf("Format modified the call arguments: got %v, want %v", call.List, orig)
+		}
+	}
+}
+
 func TestPrintEmptyDef(t *testing.T) {
 	const body = "\n    pass\n"
 	for _, tc := range []struct{ input, want string }{
