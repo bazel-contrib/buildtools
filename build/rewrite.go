@@ -21,7 +21,6 @@ package build
 import (
 	"path"
 	"path/filepath"
-	"reflect"
 	"regexp"
 	"slices"
 	"sort"
@@ -1561,23 +1560,9 @@ func simplifySelects(f *File, _ *Rewriter) {
 						return false
 					}) {
 						return value
-					} else if len(valueList.List) == 1 {
-						// if slices.Contains(value)
-						if reflect.DeepEqual(key, valueList.List[0]) {
-							return key
-						} else {
-							return &ListExpr{
-								List: []Expr{key, valueList.List[0]},
-							}
-						}
 					} else {
-						if slices.Contains(valueList.List, key) {
-							return value
-						} else {
-							// Go magic: copy and append one element
-							var newSlice = append(append([]Expr(nil), valueList.List...), key)
-							return &ListExpr{List: newSlice}
-						}
+						var newSlice = append([]Expr{key}, valueList.List...)
+						return &ListExpr{List: newSlice}
 					}
 				}
 
