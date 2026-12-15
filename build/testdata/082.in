@@ -1,0 +1,41 @@
+select({
+    "//:abc": [],
+    "//:def": [],
+    "//conditions:default": ["@platforms//:incompatible"],
+})
+select({
+    "//:abc": [],
+    "//conditions:default": ["@platforms//:incompatible"],
+})
+select({
+    "//:abc": ["//:abc"],
+    "//conditions:default": ["@platforms//:incompatible"],
+})
+select({
+    "//:abc": ["//:def"],
+    "//conditions:default": ["@platforms//:incompatible"],
+})
+select(
+    {
+        "//:abc": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    },
+    no_match_error = "oh no",
+)
+select({
+    "//conditions:default": ["@platforms//:incompatible"],
+    "//:abc": ["//:def"],
+})
+select({
+    AAA: BBB,
+    "//conditions:default": ["@platforms//:incompatible"],
+})
+select({
+    AAA: [AAA],
+    "//conditions:default": ["@platforms//:incompatible"],
+})
+select({
+    AAA: [AAA],
+    BBB: [BBB],
+    "//conditions:default": ["@platforms//:incompatible"],
+})

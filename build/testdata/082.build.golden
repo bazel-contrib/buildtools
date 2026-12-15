@@ -1,0 +1,31 @@
+select({
+    "//:abc": [],
+    "//:def": [],
+    "//conditions:default": ["@platforms//:incompatible"],
+})
+
+["//:abc"]
+
+["//:abc"]
+
+[
+    "//:abc",
+    "//:def",
+]
+
+["//:abc"]
+
+[
+    "//:abc",
+    "//:def",
+]
+
+BBB + [AAA]
+
+[AAA]
+
+select({
+    AAA: [],
+    BBB: [],
+    "//conditions:default": ["@platforms//:incompatible"],
+})

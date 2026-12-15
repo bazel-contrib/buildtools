@@ -21,7 +21,9 @@ package build
 import (
 	"path"
 	"path/filepath"
+	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -127,6 +129,7 @@ var rewrites = []struct {
 	{"removeParens", removeParens, scopeBuild},
 	{"callsort", sortCallArgs, scopeBuild},
 	{"label", fixLabels, scopeBuild},
+	{"simplifySelects", simplifySelects, scopeBoth}, // After fixLabels
 	{"listsort", sortStringLists, scopeBoth},
 	{"multiplus", fixMultilinePlus, scopeBuild},
 	{"loadTop", moveLoadOnTop, scopeBoth},
@@ -1476,4 +1479,118 @@ func collapseEmpty(f *File, _ *Rewriter) {
 			c.ForceMultiLine = false
 		}
 	})
+}
+
+// simplifySelects looks for patterns in the form
+//
+//	select({
+//	    AAA: BBB,
+//	    "//conditions:default": ["@platforms//:incompatible"],
+//	}),
+//
+// and replaces them with just [AAA] + BBB.
+// If BBB == [AAA], then replaces with just BBB.
+// This second case looks like this:
+//
+//	select({
+//	    CCC: [CCC],
+//	    "//conditions:default": ["@platforms//:incompatible"],
+//	}),
+//
+// The CCC: [CCC] pattern also simplifies to CCC: [] if the
+// rest of the expression isn't collapsible.
+// Usually these are used in target_ or exec_compatible_with.
+func simplifySelects(f *File, _ *Rewriter) {
+	var simplify func(expr Expr, stack []Expr) Expr
+	simplify = func(expr Expr, stack []Expr) Expr {
+		var replace Expr = nil
+		switch expr := expr.(type) {
+		case *CallExpr:
+			var ident, ok = expr.X.(*Ident)
+			if !ok || ident.Name != "select" {
+				break
+			}
+			for _, ex := range expr.List {
+				var dict, ok = ex.(*DictExpr)
+				if !ok || len(dict.List) != 2 {
+					// !ok: This is a `no_match_error = ...`
+					// len != 2: Not a trivial select
+					continue
+				}
+
+				var k1 = dict.List[0].Key
+				var k2 = dict.List[1].Key
+				var v1 = dict.List[0].Value
+				var v2 = dict.List[1].Value
+
+				var canSimplify = func(key Expr, value Expr) bool {
+					// Looking for `"//conditions:default": ["@platforms//:incompatible"]
+					var keyExpr, ok1 = key.(*StringExpr)
+					if !ok1 || keyExpr.Value != "//conditions:default" {
+						return false
+					}
+					var valueList, ok2 = value.(*ListExpr)
+					if !ok2 || len(valueList.List) != 1 {
+						return false
+					}
+					var elem, ok3 = valueList.List[0].(*StringExpr)
+					return ok3 && elem.Value == "@platforms//:incompatible"
+				}
+
+				var rewrite = func(key Expr, value Expr) Expr {
+					var valueList, isList = value.(*ListExpr)
+					if !isList {
+						// Opaque, do the naive concat
+						return &BinaryExpr{
+							X:  value,
+							Op: "+",
+							Y:  &ListExpr{List: []Expr{key}},
+						}
+					} else if len(valueList.List) == 0 {
+						return &ListExpr{List: []Expr{key}}
+					} else if slices.ContainsFunc(valueList.List, func(v Expr) bool {
+						// Basic comparison, not exhaustive
+						switch v.(type) {
+						case (*StringExpr):
+							var str, isStr = key.(*StringExpr)
+							return isStr && v.(*StringExpr).Value == str.Value
+						case (*Ident):
+							var ident, isIdent = key.(*Ident)
+							return isIdent && v.(*Ident).Name == ident.Name
+						}
+						return false
+					}) {
+						return value
+					} else if len(valueList.List) == 1 {
+						// if slices.Contains(value)
+						if reflect.DeepEqual(key, valueList.List[0]) {
+							return key
+						} else {
+							return &ListExpr{
+								List: []Expr{key, valueList.List[0]},
+							}
+						}
+					} else {
+						if slices.Contains(valueList.List, key) {
+							return value
+						} else {
+							// Go magic: copy and append one element
+							var newSlice = append(append([]Expr(nil), valueList.List...), key)
+							return &ListExpr{List: newSlice}
+						}
+					}
+				}
+
+				// Likely, the default is the second one. Try that first.
+				if canSimplify(k2, v2) {
+					replace = rewrite(k1, v1)
+				} else if canSimplify(k1, v1) {
+					replace = rewrite(k2, v2)
+				}
+			}
+
+		}
+		return replace
+	}
+	Edit(f, simplify)
 }
