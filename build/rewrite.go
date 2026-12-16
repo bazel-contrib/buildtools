@@ -1487,32 +1487,27 @@ func collapseEmpty(f *File, _ *Rewriter) {
 //	    "//conditions:default": ["@platforms//:incompatible"],
 //	}),
 //
-// and replaces them with just [AAA] + BBB.
-// If BBB == [AAA], then replaces with just BBB.
-// This second case looks like this:
-//
-//	select({
-//	    CCC: [CCC],
-//	    "//conditions:default": ["@platforms//:incompatible"],
-//	}),
-//
-// The CCC: [CCC] pattern also simplifies to CCC: [] if the
-// rest of the expression isn't collapsible.
 // Usually these are used in target_ or exec_compatible_with.
+// A few simplifications are available:
+//  1. If BBB is not a list, simplifies to `[AAA] + BBB`
+//  2. If BBB is a list and contains AAA, simplifies to `BBB`
+//  3. If BBB is a list and does not contain AAA, simplifies to `[AAA] + BBB`
+//     Note: This is slightly different than case 1, here AAA is embedded into BBB,
+//     for example `"//0": ["//1", "//2"]` simplifies to `["//0", "//1", "//2"]`
 func simplifySelects(f *File, _ *Rewriter) {
 	var simplify func(expr Expr, stack []Expr) Expr
 	simplify = func(expr Expr, stack []Expr) Expr {
 		var replace Expr = nil
 		switch expr := expr.(type) {
 		case *CallExpr:
-			var ident, ok = expr.X.(*Ident)
-			if !ok || ident.Name != "select" {
+			var ident, isIdent = expr.X.(*Ident)
+			if !isIdent || ident.Name != "select" {
 				break
 			}
 			for _, ex := range expr.List {
-				var dict, ok = ex.(*DictExpr)
-				if !ok || len(dict.List) != 2 {
-					// !ok: This is a `no_match_error = ...`
+				var dict, isDict = ex.(*DictExpr)
+				if !isDict || len(dict.List) != 2 {
+					// !isDict: This is a `no_match_error = ...`
 					// len != 2: Not a trivial select
 					continue
 				}
@@ -1524,16 +1519,16 @@ func simplifySelects(f *File, _ *Rewriter) {
 
 				var canSimplify = func(key Expr, value Expr) bool {
 					// Looking for `"//conditions:default": ["@platforms//:incompatible"]
-					var keyExpr, ok1 = key.(*StringExpr)
-					if !ok1 || keyExpr.Value != "//conditions:default" {
+					var keyExpr, isString = key.(*StringExpr)
+					if !isString || keyExpr.Value != "//conditions:default" {
 						return false
 					}
-					var valueList, ok2 = value.(*ListExpr)
-					if !ok2 || len(valueList.List) != 1 {
+					var valueList, isList = value.(*ListExpr)
+					if !isList || len(valueList.List) != 1 {
 						return false
 					}
-					var elem, ok3 = valueList.List[0].(*StringExpr)
-					return ok3 && elem.Value == "@platforms//:incompatible"
+					var elem, isString2 = valueList.List[0].(*StringExpr)
+					return isString2 && elem.Value == "@platforms//:incompatible"
 				}
 
 				var rewrite = func(key Expr, value Expr) Expr {
@@ -1541,12 +1536,10 @@ func simplifySelects(f *File, _ *Rewriter) {
 					if !isList {
 						// Opaque, do the naive concat
 						return &BinaryExpr{
-							X:  value,
+							X:  &ListExpr{List: []Expr{key}},
 							Op: "+",
-							Y:  &ListExpr{List: []Expr{key}},
+							Y:  value,
 						}
-					} else if len(valueList.List) == 0 {
-						return &ListExpr{List: []Expr{key}}
 					} else if slices.ContainsFunc(valueList.List, func(v Expr) bool {
 						// Basic comparison, not exhaustive
 						switch v.(type) {
@@ -1573,8 +1566,52 @@ func simplifySelects(f *File, _ *Rewriter) {
 					replace = rewrite(k2, v2)
 				}
 			}
-
 		}
+
+		if replace == nil {
+			return nil
+		}
+
+		// Now, grab all the comments we missed and re-add them
+		// Emulating sets, since Go doesn't have a native type for it.
+		var allComments = make(map[Comment]struct{})
+		Walk(expr, func(ex Expr, _ []Expr) {
+			for _, c := range ex.Comment().Before {
+				allComments[c] = struct{}{}
+			}
+			for _, c := range ex.Comment().Suffix {
+				allComments[c] = struct{}{}
+			}
+		})
+
+		var keptComments = make(map[Comment]struct{})
+		Walk(replace, func(ex Expr, _ []Expr) {
+			for _, c := range ex.Comment().Before {
+				keptComments[c] = struct{}{}
+			}
+			for _, c := range ex.Comment().Suffix {
+				keptComments[c] = struct{}{}
+			}
+		})
+
+		var reAddComments = make(map[Comment]struct{})
+		for key := range allComments {
+			if _, exists := keptComments[key]; !exists {
+				reAddComments[key] = struct{}{}
+			}
+		}
+
+		for key := range reAddComments {
+			replace.Comment().Before = append(replace.Comment().Before, key)
+		}
+
+		slices.SortFunc(replace.Comment().Before, func(a Comment, b Comment) int {
+			return a.Start.Line - b.Start.Line
+		})
+
+		// In case the select() was top level
+		replace.Comment().After = expr.Comment().After
+
 		return replace
 	}
 	Edit(f, simplify)

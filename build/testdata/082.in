@@ -35,7 +35,32 @@ select({
     "//conditions:default": ["@platforms//:incompatible"],
 })
 select({
-    AAA: [AAA],
-    BBB: [BBB],
+    AAA: [AAA, BBB],
     "//conditions:default": ["@platforms//:incompatible"],
 })
+
+# 1
+select( # 2
+    { # 3
+        AAA # 4
+        : # 5
+        [ # 6
+            AAA # 7
+            , # 8
+            BBB # 9
+            , # 10
+        ] # 11
+        , # 12
+        "//conditions:default" # 13
+        : # 14
+        [ # 15
+            "@platforms//:incompatible" # 16
+            , # 17
+        ] # 18
+        , # 19
+    } # 20
+    , # 21
+    no_match_error = "oh no" # 22
+    , # 23
+) # 24
+# 25
