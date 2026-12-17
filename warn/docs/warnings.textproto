@@ -94,6 +94,19 @@ warnings: {
 }
 
 warnings: {
+  name: "broad-glob"
+  header: "Glob pattern is too broad"
+  description:
+    "An open-ended include pattern can pick up temporary files created by editors,\n"
+    "causing unnecessary rebuilds. Specify the file extensions you need.\n\n"
+    "```diff\n"
+    "- glob([\"src/*\"])\n"
+    "+ glob([\"src/*.cc\", \"src/*.h\"])\n"
+    "```"
+  autofix: false
+}
+
+warnings: {
   name: "build-args-kwargs"
   header: "`*args` and `**kwargs` are not allowed in BUILD files"
   description:
@@ -926,6 +939,20 @@ warnings: {
     "NoneInfo = provider(\"This provider cannot have fields.\", fields = [])\n"
     "```\n\n"
     "See the [documentation for providers](https://docs.bazel.build/versions/main/skylark/lib/globals.html#provider)."
+}
+
+warnings: {
+  name: "recursive-glob"
+  header: "Glob pattern is recursive"
+  description:
+    "A `**` path component matches any number of directories. Even a pattern like\n"
+    "`src/**/*.cc` can silently include files from new subdirectories. List the\n"
+    "intended directories explicitly.\n\n"
+    "```diff\n"
+    "- glob([\"src/**/*.cc\"])\n"
+    "+ glob([\"src/*.cc\", \"src/lib/*.cc\"])\n"
+    "```"
+  autofix: false
 }
 
 warnings: {
