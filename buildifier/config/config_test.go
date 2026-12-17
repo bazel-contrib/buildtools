@@ -160,6 +160,7 @@ func ExampleFlagSet() {
 	// d: alias for -mode=diff ("false")
 	// diff_command: command to run when the formatting mode is diff (default uses the BUILDIFIER_DIFF, BUILDIFIER_MULTIDIFF, and DISPLAY environment variables to create the diff command) ("")
 	// disable_symlink_safety: per default Buildifier will not write to symlinks pointing outside of the Bazel workspace. Setting this to true will disable this behavior ("false")
+	// exclude: glob() pattern, relative to the workspace root, to exclude when finding starlark files recursively ("")
 	// format: diagnostics format: text, json or sarif (default text) ("")
 	// help: print usage information ("false")
 	// lint: lint mode: off, warn, or fix (default off) ("")
@@ -167,6 +168,7 @@ func ExampleFlagSet() {
 	// multi_diff: the command specified by the -diff_command flag can diff multiple files in the style of tkdiff (default false) ("false")
 	// path: assume BUILD file has this path relative to the workspace directory ("")
 	// r: find starlark files recursively ("false")
+	// respect_ignores: skip directories listed in .bazelignore or matched by ignore_directories() in REPO.bazel when finding starlark files recursively ("false")
 	// tables: path to JSON file with custom table definitions which will replace the built-in tables ("")
 	// type: Input file type: build (for BUILD files), bzl (for .bzl files), workspace (for WORKSPACE files), module (for MODULE.bazel files), repo (for REPO.bazel files), vendor (for VENDOR.bazel files), default (for generic Starlark files) or auto (default, based on the filename) ("auto")
 	// v: print verbose information to standard error ("false")
@@ -186,6 +188,8 @@ func ExampleFlagSet_parse() {
 		"-d",
 		"--diff_command=diff",
 		"--disable_symlink_safety=true",
+		"--exclude=vendor/*",
+		"--exclude=third_party/*",
 		"--format=json",
 		"--help",
 		"--lint=fix",
@@ -193,6 +197,7 @@ func ExampleFlagSet_parse() {
 		"--multi_diff=true",
 		"--path=pkg/foo",
 		"-r",
+		"--respect_ignores",
 		"--tables=/path/to/tables.json",
 		"--type=default",
 		"-v",
@@ -215,6 +220,11 @@ func ExampleFlagSet_parse() {
 	//   "lint": "fix",
 	//   "warnings": "+print,-no-effect",
 	//   "recursive": true,
+	//   "exclude": [
+	//     "vendor/*",
+	//     "third_party/*"
+	//   ],
+	//   "respectIgnores": true,
 	//   "verbose": true,
 	//   "diffCommand": "diff",
 	//   "multiDiff": true,
@@ -260,6 +270,8 @@ func TestValidate(t *testing.T) {
 		"format sarif error":    {options: "--mode=fix --format=sarif", wantErr: fmt.Errorf("cannot specify --format without --mode=check")},
 		"format json":           {options: "--mode=check --format=json"},
 		"format error":          {options: "--mode=check --format=foo", wantErr: fmt.Errorf("unrecognized format foo; valid types are text, json, sarif")},
+		"exclude":               {options: "--exclude=third_party/**/vendor --exclude=web/[id]/"},
+		"exclude error":         {options: "--exclude=vendor --exclude=/abs/**", wantErr: fmt.Errorf(`invalid exclude pattern "/abs/**": patterns are relative to the workspace root`)},
 		"type build":            {options: "--type=build"},
 		"type bzl":              {options: "--type=bzl"},
 		"type workspace":        {options: "--type=workspace"},
