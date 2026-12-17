@@ -122,7 +122,7 @@ func cmdAdd(opts *Options, env CmdEnvironment) (*build.File, error) {
 	}
 	for _, val := range env.Args[1:] {
 		if attrType == rawAttr {
-			AddValueToListAttribute(env.Rule, attr, env.Pkg, &build.Ident{Name: val}, &env.Vars)
+			AddValueToListAttribute(env.Rule, attr, env.Pkg, parseExpr(val), &env.Vars)
 			continue
 		}
 		if attrType == notProvidedTypeAttr && IsIntList(attr) {
@@ -645,11 +645,7 @@ func getAttrValueExpr(attr string, attrType AttrType, args []string, env CmdEnvi
 	case attr == "kind":
 		return nil
 	case attrType == rawAttr:
-		// treat as an ident (it could be an arbitrary expression though, e.g. an
-		// already quoted string or a function call, will be re-parsed and
-		// formatted properly by the subsequent call of buildifier on the
-		// resulting file)
-		return &build.Ident{Name: args[0]}
+		return parseExpr(args[0])
 	case IsIntList(attr):
 		// list of raw objects (e.g. ints or idents)
 		var list []build.Expr
@@ -671,8 +667,20 @@ func getAttrValueExpr(attr string, attrType AttrType, args []string, env CmdEnvi
 		// single label
 		return getLabelStringExpr(args[0], env.Pkg)
 	default:
-		return &build.Ident{Name: args[0]}
+		return parseExpr(args[0])
 	}
+}
+
+// parseExpr parses a value given on the command line as an expression, so that
+// later commands in the same run (e.g. `fix unusedLoads`) see the identifiers it
+// uses. A value that is not a single expression is kept as an ident; it will be
+// re-parsed when the resulting file is formatted.
+func parseExpr(value string) build.Expr {
+	f, err := build.ParseBuild("", []byte(value))
+	if err != nil || len(f.Stmt) != 1 {
+		return &build.Ident{Name: value}
+	}
+	return f.Stmt[0]
 }
 
 // getStringValue extracts a string value, which can be either quoted or not, from an input argument
