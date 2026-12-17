@@ -1228,6 +1228,42 @@ func TestExecuteCommandsOnInlineFile(t *testing.T) {
 				``}, "\n")),
 		},
 		{
+			name:        "fix_unused_loads_keeps_load_used_by_set_expression",
+			fileContent: nil,
+			commands: []string{
+				"new some_rule some_name|//package/path/BUILD",
+				"new_load //somewhere:defs.bzl foo|//package/path/BUILD",
+				`set some_attr foo("some_arg")|//package/path:some_name`,
+				"fix unusedLoads|//package/path/BUILD",
+			},
+			wantOutput: []byte(strings.Join([]string{
+				`load("//somewhere:defs.bzl", "foo")`,
+				``,
+				`some_rule(`,
+				`    name = "some_name",`,
+				`    some_attr = foo("some_arg"),`,
+				`)`,
+				``}, "\n")),
+		},
+		{
+			name:        "fix_unused_loads_keeps_load_used_by_added_expression",
+			fileContent: nil,
+			commands: []string{
+				"new some_rule some_name|//package/path/BUILD",
+				"new_load //somewhere:defs.bzl foo|//package/path/BUILD",
+				"add srcs:expr foo.srcs|//package/path:some_name",
+				"fix unusedLoads|//package/path/BUILD",
+			},
+			wantOutput: []byte(strings.Join([]string{
+				`load("//somewhere:defs.bzl", "foo")`,
+				``,
+				`some_rule(`,
+				`    name = "some_name",`,
+				`    srcs = [foo.srcs],`,
+				`)`,
+				``}, "\n")),
+		},
+		{
 			name: "no_changes_does_not_return_any_diff",
 			fileContent: []byte(strings.Join([]string{
 				`java_library(`,
