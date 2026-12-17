@@ -19,6 +19,7 @@ limitations under the License.
 package build
 
 import (
+	"cmp"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -674,7 +675,7 @@ func sortStringExprs(list []Expr) []Expr {
 		}
 
 		chunk := list[i:j]
-		if !slices.IsSortedFunc(chunk, compareStringExpr) || !isUniq(chunk) {
+		if !isSortedAndUnique(chunk) {
 			before := chunk[0].Comment().Before
 			chunk[0].Comment().Before = nil
 
@@ -691,10 +692,12 @@ func sortStringExprs(list []Expr) []Expr {
 	return list
 }
 
-// isUniq reports whether the sorted list only contains unique elements.
-func isUniq(list []Expr) bool {
+// isSortedAndUnique reports whether list is sorted and free of duplicates.
+// Since compareStringExpr only returns 0 for equal values, this is the case
+// exactly when every element compares less than its successor.
+func isSortedAndUnique(list []Expr) bool {
 	for i := 1; i < len(list); i++ {
-		if equalStringExprValue(list[i-1], list[i]) {
+		if compareStringExpr(list[i-1], list[i]) >= 0 {
 			return false
 		}
 	}
@@ -737,7 +740,7 @@ func labelPhase(s string) int {
 // before any other character, and `.' and `:' compare as equal. Values with
 // equal segments are ordered by raw value.
 func compareStringExprValue(a, b string) int {
-	for i := 0; i < len(a) && i < len(b); i++ {
+	for i := range min(len(a), len(b)) {
 		if a[i] != b[i] {
 			sepA := a[i] == '.' || a[i] == ':'
 			sepB := b[i] == '.' || b[i] == ':'
@@ -748,17 +751,14 @@ func compareStringExprValue(a, b string) int {
 				return 1
 			}
 			if !sepA {
-				if a[i] < b[i] {
-					return -1
-				}
-				return 1
+				return cmp.Compare(a[i], b[i])
 			}
 			// Both are separators, which compare as equal.
 		}
 	}
 
 	if len(a) != len(b) {
-		return len(a) - len(b)
+		return cmp.Compare(len(a), len(b))
 	}
 
 	// The values differ only by separators.
