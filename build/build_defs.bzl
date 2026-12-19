@@ -27,6 +27,10 @@ _GO_YACC_TOOL = "@org_golang_x_tools//cmd/goyacc"
 def _go_yacc_impl(ctx):
     args = ctx.actions.args()
     args.add("-o", ctx.outputs.out)
+
+    # An empty name writes no report. The default `y.output` lands in the working
+    # directory, which the hermetic linux-sandbox of Bazel 10 keeps read-only.
+    args.add("-v", "")
     args.add(ctx.file.src)
     goroot = "%s/.." % ctx.executable._go_yacc_tool.dirname
     ctx.actions.run(
