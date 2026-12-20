@@ -56,3 +56,7 @@ select({
     # 10
 ]
 # 25
+
+["//:abc"] + ([A] if flag else [B])
+
+["//:abc"] + (A or B)

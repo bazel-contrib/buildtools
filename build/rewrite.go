@@ -1534,11 +1534,26 @@ func simplifySelects(f *File, _ *Rewriter) {
 				var rewrite = func(key Expr, value Expr) Expr {
 					var valueList, isList = value.(*ListExpr)
 					if !isList {
+						var Y Expr
+						switch value.(type) {
+						// In these cases, the end result should look like
+						// [A] + (B or C)
+						// [A] + (B if flag else C)
+						// instead of
+						// [A] + B or C
+						// [A] + B if flag else C
+						case *BinaryExpr:
+							Y = &ParenExpr{X: value}
+						case *ConditionalExpr:
+							Y = &ParenExpr{X: value}
+						default:
+							Y = value
+						}
 						// Opaque, do the naive concat
 						return &BinaryExpr{
 							X:  &ListExpr{List: []Expr{key}},
 							Op: "+",
-							Y:  value,
+							Y:  Y,
 						}
 					} else if slices.ContainsFunc(valueList.List, func(v Expr) bool {
 						// Basic comparison, not exhaustive

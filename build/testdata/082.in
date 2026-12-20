@@ -64,3 +64,13 @@ select( # 2
     , # 23
 ) # 24
 # 25
+
+select({
+    "//:abc": [A] if flag else [B],
+    "//conditions:default": ["@platforms//:incompatible"],
+})
+
+select({
+    "//:abc": A or B,
+    "//conditions:default": ["@platforms//:incompatible"],
+})
