@@ -328,6 +328,7 @@ func normalizeLabelString(rawLabel, apparentModuleName string) string {
 		//    module, but since we are inspecting its module file as a tool, we can assume that the
 		//    current module is the root module.
 		label.Repository = apparentModuleName
+		label.Canonical = false
 	}
 	return label.Format()
 }

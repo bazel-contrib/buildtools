@@ -28,6 +28,7 @@ type Label struct {
 	Repository string // Repository of the target, can be empty if the target belongs to the current repository
 	Package    string // Package of a target, can be empty for top packages
 	Target     string // Name of the target, should be always non-empty
+	Canonical  bool   // Whether the label uses canonical repository syntax ("@@")
 }
 
 // Format returns a string representation of a label. It's always absolute but
@@ -35,11 +36,14 @@ type Label struct {
 // "//package/foo:foo" is formatted as "//package/foo".
 func (l Label) Format() string {
 	b := new(bytes.Buffer)
-	if l.Repository != "" {
+	if l.Canonical {
+		b.WriteString("@@")
+		b.WriteString(l.Repository)
+	} else if l.Repository != "" {
 		b.WriteString("@")
 		b.WriteString(l.Repository)
 	}
-	if l.Repository == l.Target && l.Package == "" {
+	if l.Repository != "" && l.Repository == l.Target && l.Package == "" {
 		return b.String()
 	}
 	b.WriteString("//")
@@ -54,8 +58,8 @@ func (l Label) Format() string {
 // FormatRelative returns a string representation of a label relative to `pkg`
 // (relative label if it represents a target in the same package, absolute otherwise)
 func (l Label) FormatRelative(pkg string) string {
-	if l.Repository != "" || pkg != l.Package {
-		// External repository or different package
+	if l.Canonical || l.Repository != "" || pkg != l.Package {
+		// Canonical, external repository or different package
 		return l.Format()
 	}
 	return ":" + l.Target
@@ -66,11 +70,18 @@ func (l Label) FormatRelative(pkg string) string {
 func Parse(target string) Label {
 	label := Label{}
 	if strings.HasPrefix(target, "@") {
-		target = strings.TrimLeft(target, "@")
+		if strings.HasPrefix(target, "@@") {
+			label.Canonical = true
+			target = target[2:]
+		} else {
+			target = target[1:]
+		}
 		parts := strings.SplitN(target, "/", 2)
 		if len(parts) == 1 {
-			// "@foo" -> @foo//:foo
-			return Label{target, "", target}
+			// "@foo" -> @foo//:foo, "@@foo" -> @@foo//:foo
+			label.Repository = target
+			label.Target = target
+			return label
 		}
 		label.Repository = parts[0]
 		target = "/" + parts[1]
