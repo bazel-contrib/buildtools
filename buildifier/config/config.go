@@ -27,6 +27,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/bazel-contrib/buildtools/v10/buildifier/internal/discovery"
 	"github.com/bazel-contrib/buildtools/v10/tables"
 	"github.com/bazel-contrib/buildtools/v10/warn"
 	"github.com/bazel-contrib/buildtools/v10/wspace"
@@ -111,6 +112,12 @@ type Config struct {
 	WarningsList []string `json:"warningsList,omitempty"`
 	// Recursive instructs buildifier to find starlark files recursively
 	Recursive bool `json:"recursive,omitempty"`
+	// Exclude contains glob() patterns, relative to the workspace root, to skip
+	// during recursive file discovery
+	Exclude ArrayFlags `json:"exclude,omitempty"`
+	// RespectIgnores skips directories listed in .bazelignore or matched by
+	// ignore_directories() in REPO.bazel during recursive file discovery.
+	RespectIgnores bool `json:"respectIgnores,omitempty"`
 	// Verbose instructs buildifier to output verbose diagnostics
 	Verbose bool `json:"verbose,omitempty"`
 	// DiffCommand is the command to run when the formatting mode is diff
@@ -182,6 +189,8 @@ func (c *Config) FlagSet(name string, errorHandling flag.ErrorHandling) *flag.Fl
 	flags.BoolVar(&c.Verbose, "v", c.Verbose, "print verbose information to standard error")
 	flags.BoolVar(&c.DiffMode, "d", c.DiffMode, "alias for -mode=diff")
 	flags.BoolVar(&c.Recursive, "r", c.Recursive, "find starlark files recursively")
+	flags.Var(&c.Exclude, "exclude", "glob() pattern, relative to the workspace root, to exclude when finding starlark files recursively")
+	flags.BoolVar(&c.RespectIgnores, "respect_ignores", c.RespectIgnores, "skip directories listed in .bazelignore or matched by ignore_directories() in REPO.bazel when finding starlark files recursively")
 	flags.BoolVar(&c.MultiDiff, "multi_diff", c.MultiDiff, "the command specified by the -diff_command flag can diff multiple files in the style of tkdiff (default false)")
 	flags.StringVar(&c.Mode, "mode", c.Mode, "formatting mode: check, diff, or fix (default fix)")
 	flags.StringVar(&c.Format, "format", c.Format, "diagnostics format: text, json or sarif (default text)")
@@ -220,6 +229,14 @@ func (c *Config) Validate(args []string) error {
 	// It doesn't make sense for multiple files to have the same path.
 	if (c.WorkspaceRelativePath != "" || c.Mode == "print_if_changed") && len(args) > 1 {
 		return fmt.Errorf("can only format one file when using -path flag or -mode=print_if_changed")
+	}
+
+	// Exclusions only apply to recursive discovery, but a malformed pattern is
+	// reported either way.
+	for _, pattern := range c.Exclude {
+		if err := discovery.ValidatePattern(pattern); err != nil {
+			return err
+		}
 	}
 
 	if c.TablesPath != "" {
