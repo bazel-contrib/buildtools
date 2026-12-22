@@ -43,7 +43,7 @@ func (l Label) Format() string {
 		b.WriteString("@")
 		b.WriteString(l.Repository)
 	}
-	if l.Repository != "" && l.Repository == l.Target && l.Package == "" {
+	if l.Repository == l.Target && l.Package == "" {
 		return b.String()
 	}
 	b.WriteString("//")
