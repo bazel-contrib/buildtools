@@ -685,7 +685,9 @@ func (p *printer) expr(v Expr, outerPrec int) {
 		addParen(precSuffix)
 		p.expr(v.X, precSuffix)
 		p.printc('[')
+		p.depth++
 		p.expr(v.Y, precLow)
+		p.depth--
 		p.printc(']')
 
 	case *KeyValueExpr:
@@ -697,6 +699,7 @@ func (p *printer) expr(v Expr, outerPrec int) {
 		addParen(precSuffix)
 		p.expr(v.X, precSuffix)
 		p.printc('[')
+		p.depth++
 		if v.From != nil {
 			p.expr(v.From, precLow)
 		}
@@ -710,6 +713,7 @@ func (p *printer) expr(v Expr, outerPrec int) {
 				p.expr(v.Step, precLow)
 			}
 		}
+		p.depth--
 		p.printc(']')
 
 	case *UnaryExpr:
@@ -1137,16 +1141,15 @@ func (p *printer) seq(brack string, start *Position, list *[]Expr, end *End, mod
 		}
 	}
 
+	// Implicit tuples don't have brackets, so line breaks inside of them may need a \.
 	if mode != modeSeq {
 		p.prints(brack[:1])
-	}
-	p.depth++
-	defer func() {
-		p.depth--
-		if mode != modeSeq {
+		p.depth++
+		defer func() {
+			p.depth--
 			p.prints(brack[1:])
-		}
-	}()
+		}()
+	}
 
 	if p.useCompactMode(start, args, end, mode, forceCompact, forceMultiLine) {
 		for i, x := range *args {
