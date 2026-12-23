@@ -1103,6 +1103,9 @@ func TestCmdDict_attributeIsNotADict(t *testing.T) {
     "z": "4",
 }`},
 		{"set_last_dict_with_key", cmdDictSet, []string{"a:3"}, `{"a": "1"} | {"a": "2"} | {"b": "3"}`, `{"a": "1"} | {"a": "3"} | {"b": "3"}`},
+		{"set_key_of_select_in_parentheses", cmdDictSet, []string{"x:3"}, `{"x": "2"} | (` + selectOnly + `)`, `{"x": "2"} | (` + selectOnly + `) | {"x": "3"}`},
+		{"set_key_of_union_in_select", cmdDictSet, []string{"x:3"}, `{"x": "2"} | select({":a": {} | {"x": "1"}})`, `{"x": "2"} | select({":a": {} | {"x": "1"}}) | {"x": "3"}`},
+		{"set_key_of_dict_in_parentheses", cmdDictSet, []string{"a:3"}, `{"a": "1"} | ({"a": "2"})`, `{"a": "1"} | ({"a": "3"})`},
 		{"set_variable", cmdDictSet, []string{"a:1"}, `VAR`, `VAR | {"a": "1"}`},
 		{"set_conditional", cmdDictSet, []string{"a:1"}, `X if Y else Z`, `(X if Y else Z) | {"a": "1"}`},
 		{"set_or", cmdDictSet, []string{"a:1"}, `X or Y`, `(X or Y) | {"a": "1"}`},
@@ -1112,6 +1115,7 @@ func TestCmdDict_attributeIsNotADict(t *testing.T) {
     "z": "4",
 } | ` + selectOnly},
 		{"add_key_of_select", cmdDictAdd, []string{"x:3"}, dictAndSelect, dictAndSelect},
+		{"add_key_of_union_in_select", cmdDictAdd, []string{"x:3"}, `select({":a": {} | {"x": "1"}})`, `select({":a": {} | {"x": "1"}})`},
 		{"add_select_only", cmdDictAdd, []string{"y:3"}, selectOnly, selectOnly + ` | {"y": "3"}`},
 		{"add_none", cmdDictAdd, []string{"a:1"}, `None`, `{"a": "1"}`},
 		{"list_add_new_key", cmdDictListAdd, []string{"z", "3"}, dictAndSelect, `{

@@ -1022,8 +1022,11 @@ func DictionaryDelete(dict *build.DictExpr, key string) (deleted build.Expr) {
 }
 
 // unionOperands returns the operands of a "|" expression from left to right,
-// or just the expression itself if it isn't a union.
+// or just the expression itself if it isn't a union. Parentheses are ignored.
 func unionOperands(e build.Expr) []build.Expr {
+	if paren, ok := e.(*build.ParenExpr); ok {
+		return unionOperands(paren.X)
+	}
 	if union, ok := e.(*build.BinaryExpr); ok && union.Op == "|" {
 		return append(unionOperands(union.X), unionOperands(union.Y)...)
 	}
@@ -1045,7 +1048,7 @@ func dictOrSelectHasKey(e build.Expr, key string) bool {
 			continue
 		}
 		for _, kv := range branches.List {
-			if dict, ok := kv.Value.(*build.DictExpr); ok && DictionaryGet(dict, key) != nil {
+			if dictUnionHasKey(kv.Value, key) {
 				return true
 			}
 		}
