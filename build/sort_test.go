@@ -234,6 +234,41 @@ func TestSortStringExprsDeduplication(t *testing.T) {
 ]
 `,
 		},
+		"chunk after removed duplicates and a non-string element is sorted": {
+			src: `deps = [
+    ":a",
+    ":a",
+    ":a",
+    X,
+    ":c",
+    ":b",
+]
+`,
+			want: `deps = [
+    ":a",
+    X,
+    ":b",
+    ":c",
+]
+`,
+		},
+		"chunk after removed duplicates and a comment is sorted": {
+			src: `deps = [
+    ":a",
+    ":a",
+    # comment on c
+    ":c",
+    ":b",
+]
+`,
+			want: `deps = [
+    ":a",
+    # comment on c
+    ":b",
+    ":c",
+]
+`,
+		},
 	})
 }
 
