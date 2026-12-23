@@ -1066,6 +1066,93 @@ func TestCmdDictOperations(t *testing.T) {
 	}
 }
 
+func TestCmdDict_attributeIsNotADict(t *testing.T) {
+	const selectOnly = `select({
+    ":a": {"x": "1"},
+    "//conditions:default": {},
+})`
+	const dictAndSelect = `{"y": "2"} | ` + selectOnly
+	const selectAndDict = selectOnly + ` | {"y": "2"}`
+
+	for _, tc := range []struct {
+		name  string
+		fun   func(*Options, CmdEnvironment) (*build.File, error)
+		args  []string
+		value string
+		want  string // empty if the command should fail
+	}{
+		{"set_new_key", cmdDictSet, []string{"z:3"}, dictAndSelect, `{
+    "y": "2",
+    "z": "3",
+} | ` + selectOnly},
+		{"set_quoted", cmdDictSet, []string{`"z":"3"`}, dictAndSelect, `{
+    "y": "2",
+    "z": "3",
+} | ` + selectOnly},
+		{"set_existing_key", cmdDictSet, []string{"y:3"}, dictAndSelect, `{"y": "3"} | ` + selectOnly},
+		{"set_key_of_select", cmdDictSet, []string{"x:3", "w:4"}, dictAndSelect, `{
+    "y": "2",
+    "w": "4",
+} | ` + selectOnly + ` | {"x": "3"}`},
+		{"set_key_of_select_before_dict", cmdDictSet, []string{"x:3"}, selectAndDict, selectOnly + ` | {
+    "y": "2",
+    "x": "3",
+}`},
+		{"set_select_only", cmdDictSet, []string{"y:3", "z:4"}, selectOnly, selectOnly + ` | {
+    "y": "3",
+    "z": "4",
+}`},
+		{"set_last_dict_with_key", cmdDictSet, []string{"a:3"}, `{"a": "1"} | {"a": "2"} | {"b": "3"}`, `{"a": "1"} | {"a": "3"} | {"b": "3"}`},
+		{"set_variable", cmdDictSet, []string{"a:1"}, `VAR`, `VAR | {"a": "1"}`},
+		{"set_conditional", cmdDictSet, []string{"a:1"}, `X if Y else Z`, `(X if Y else Z) | {"a": "1"}`},
+		{"set_or", cmdDictSet, []string{"a:1"}, `X or Y`, `(X or Y) | {"a": "1"}`},
+		{"set_none", cmdDictSet, []string{"a:1"}, `None`, `{"a": "1"}`},
+		{"add_new_key", cmdDictAdd, []string{"y:3", "z:4"}, dictAndSelect, `{
+    "y": "2",
+    "z": "4",
+} | ` + selectOnly},
+		{"add_key_of_select", cmdDictAdd, []string{"x:3"}, dictAndSelect, dictAndSelect},
+		{"add_select_only", cmdDictAdd, []string{"y:3"}, selectOnly, selectOnly + ` | {"y": "3"}`},
+		{"add_none", cmdDictAdd, []string{"a:1"}, `None`, `{"a": "1"}`},
+		{"list_add_new_key", cmdDictListAdd, []string{"z", "3"}, dictAndSelect, `{
+    "y": "2",
+    "z": ["3"],
+} | ` + selectOnly},
+		{"list_add_existing_key", cmdDictListAdd, []string{`"k"`, "2"}, `{"k": ["1"]} | ` + selectOnly, `{"k": [
+    "1",
+    "2",
+]} | ` + selectOnly},
+		{"list_add_key_of_select", cmdDictListAdd, []string{"x", "3"}, dictAndSelect, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			parse := func(value string) *build.File {
+				f, err := build.Parse("BUILD", []byte("rule(name = \"r\", attr = "+value+")"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				return f
+			}
+			f := parse(tc.value)
+			_, err := tc.fun(NewOpts(), CmdEnvironment{
+				File: f,
+				Rule: f.RuleNamed("r"),
+				Args: append([]string{"attr"}, tc.args...),
+			})
+			if tc.want == "" {
+				if err == nil {
+					t.Error("succeeded, want error")
+				}
+				tc.want = tc.value
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if diff := cmp.Diff(string(build.Format(parse(tc.want))), string(build.Format(f))); diff != "" {
+				t.Errorf("unexpected result (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
 func TestCmdSetSelect(t *testing.T) {
 	for i, tc := range []struct {
 		name      string

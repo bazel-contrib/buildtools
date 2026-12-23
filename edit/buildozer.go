@@ -723,12 +723,7 @@ func cmdCopyNoOverwrite(opts *Options, env CmdEnvironment) (*build.File, error) 
 func cmdDictAdd(opts *Options, env CmdEnvironment) (*build.File, error) {
 	attr := env.Args[0]
 	args := env.Args[1:]
-
-	dict := &build.DictExpr{}
-	currDict, ok := env.Rule.Attr(attr).(*build.DictExpr)
-	if ok {
-		dict = currDict
-	}
+	attrValue := env.Rule.Attr(attr)
 
 	for _, x := range args {
 		kv := splitOnNonEscaped(x, ':', 2)
@@ -736,15 +731,16 @@ func cmdDictAdd(opts *Options, env CmdEnvironment) (*build.File, error) {
 			return nil, fmt.Errorf("no colon in dict_add argument %q found", x)
 		}
 		kv = removeEscapes(kv, ':')
-		expr := getLabelStringExpr(kv[1], env.Pkg)
+		key := getStringValue(kv[0])
 
-		prev := DictionaryGet(dict, kv[0])
-		if prev == nil {
+		if !dictUnionHasKey(attrValue, key) {
 			// Only set the value if the value is currently unset.
-			DictionarySet(dict, kv[0], expr)
+			var dict *build.DictExpr
+			dict, attrValue = dictForKey(attrValue, key)
+			DictionarySet(dict, key, getLabelStringExpr(kv[1], env.Pkg))
 		}
 	}
-	env.Rule.SetAttr(attr, dict)
+	env.Rule.SetAttr(attr, attrValue)
 	return env.File, nil
 }
 
@@ -784,12 +780,7 @@ func cmdSetSelect(opts *Options, env CmdEnvironment) (*build.File, error) {
 func cmdDictSet(opts *Options, env CmdEnvironment) (*build.File, error) {
 	attr := env.Args[0]
 	args := env.Args[1:]
-
-	dict := &build.DictExpr{}
-	currDict, ok := env.Rule.Attr(attr).(*build.DictExpr)
-	if ok {
-		dict = currDict
-	}
+	attrValue := env.Rule.Attr(attr)
 
 	for _, x := range args {
 		kv := splitOnNonEscaped(x, ':', 2)
@@ -797,11 +788,14 @@ func cmdDictSet(opts *Options, env CmdEnvironment) (*build.File, error) {
 			return nil, fmt.Errorf("no colon in dict_set argument %q found", x)
 		}
 		kv = removeEscapes(kv, ':')
-		expr := getLabelStringExpr(kv[1], env.Pkg)
+		key := getStringValue(kv[0])
+
 		// Set overwrites previous values.
-		DictionarySet(dict, kv[0], expr)
+		var dict *build.DictExpr
+		dict, attrValue = dictForKey(attrValue, key)
+		DictionarySet(dict, key, getLabelStringExpr(kv[1], env.Pkg))
 	}
-	env.Rule.SetAttr(attr, dict)
+	env.Rule.SetAttr(attr, attrValue)
 	return env.File, nil
 }
 
@@ -871,16 +865,17 @@ func cmdDictReplaceIfEqual(opts *Options, env CmdEnvironment) (*build.File, erro
 // cmdDictListAdd adds an item to a list in a dict.
 func cmdDictListAdd(opts *Options, env CmdEnvironment) (*build.File, error) {
 	attr := env.Args[0]
-	key := env.Args[1]
+	key := getStringValue(env.Args[1])
 	args := env.Args[2:]
 
-	dict := &build.DictExpr{}
-	if currDict, ok := env.Rule.Attr(attr).(*build.DictExpr); ok {
-		dict = currDict
-	}
+	oldValue := env.Rule.Attr(attr)
+	dict, newValue := dictForKey(oldValue, key)
 
 	prev := DictionaryGet(dict, key)
 	if prev == nil {
+		if dictUnionHasKey(oldValue, key) {
+			return nil, fmt.Errorf("key '%s' of attribute '%s' is set in a select", key, attr)
+		}
 		prev = &build.ListExpr{}
 	}
 
@@ -890,7 +885,7 @@ func cmdDictListAdd(opts *Options, env CmdEnvironment) (*build.File, error) {
 	}
 
 	DictionarySet(dict, key, prev)
-	env.Rule.SetAttr(attr, dict)
+	env.Rule.SetAttr(attr, newValue)
 
 	return env.File, nil
 }
