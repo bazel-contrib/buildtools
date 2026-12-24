@@ -1,4 +1,4 @@
-load("@io_bazel_rules_go//go:def.bzl", "go_library")
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
 
 go_library(
     name = "safe",
@@ -9,6 +9,13 @@ go_library(
         "//build",
         "//edit",
     ],
+)
+
+go_test(
+    name = "safe_test",
+    srcs = ["buildifier_test.go"],
+    embed = [":safe"],
+    deps = ["//edit"],
 )
 
 alias(

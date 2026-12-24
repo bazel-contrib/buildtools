@@ -30,6 +30,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -1255,6 +1256,16 @@ func RegisterBuildifier(b Buildifier) {
 	buildifierRegistered = true
 }
 
+// fallbackFileType returns the type to use for a file if it can't be inferred by the parser.
+func fallbackFileType(name string) build.FileType {
+	if slices.Contains(BuildFileNames[:], filepath.Base(name)) {
+		return build.TypeBuild // e.g. BUCK
+	}
+	// WORKSPACE files are formatted like BUILD files except that their load statements aren't moved
+	// to the top, which could break them.
+	return build.TypeWorkspace
+}
+
 // rewrite parses the BUILD file for the given file, transforms the AST,
 // and write the changes back in the file (or on stdout).
 func rewrite(opts *Options, commandsForFile commandsForFile) *rewriteResult {
@@ -1298,8 +1309,7 @@ func rewrite(opts *Options, commandsForFile commandsForFile) *rewriteResult {
 		return &rewriteResult{file: name, errs: []error{err}}
 	}
 	if f.Type == build.TypeDefault {
-		// Buildozer is unable to infer the file type, fall back to BUILD by default.
-		f.Type = build.TypeBuild
+		f.Type = fallbackFileType(name)
 	}
 	f.WorkspaceRoot, f.Pkg, f.Label = wspace.SplitFilePath(name)
 
@@ -1781,8 +1791,7 @@ func ExecuteCommandsOnInlineFile(fileContent []byte, commands []string) ([]byte,
 		return nil, err
 	}
 	if f.Type == build.TypeDefault {
-		// Buildozer is unable to infer the file type, fall back to BUILD by default.
-		f.Type = build.TypeBuild
+		f.Type = fallbackFileType(*filename)
 	}
 	for _, cft := range commandsByTargetName {
 		rules, err := expandTargets(f, cft.target)

@@ -24,10 +24,16 @@ func (b *defaultBuildifier) Buildify(opts *Options, f *build.File) ([]byte, erro
 		if err != nil {
 			return nil, err
 		}
+		// The file type isn't always known from the path, e.g. when reading from stdin.
+		newF.Type = f.Type
 		return build.Format(newF), nil
 	}
 
-	cmd := exec.Command(opts.Buildifier, "--type=build")
+	fileType := "build"
+	if f.Type == build.TypeWorkspace {
+		fileType = "workspace"
+	}
+	cmd := exec.Command(opts.Buildifier, "--type="+fileType)
 	data := build.Format(f)
 	cmd.Stdin = bytes.NewBuffer(data)
 	stdout := bytes.NewBuffer(nil)

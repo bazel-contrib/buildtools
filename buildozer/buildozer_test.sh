@@ -1809,6 +1809,63 @@ function test_file() {
   check_file_test
 }
 
+# Test reading a file of an unknown type from stdin
+function test_stdin_keeps_loads_in_place() {
+  cat > input <<EOF
+workspace(name = "ws")
+
+http_archive(
+    name = "rules_foo",
+    url = "https://example.com/rules_foo.zip",
+)
+
+load("@rules_foo//:defs.bzl", "foo")
+
+foo(name = "bar")
+EOF
+  sed 's/"bar"/"baz"/' input > expected
+  $buildozer --buildifier= 'set name baz' '-:bar' < input > output
+  diff -u expected output || fail "Output didn't match"
+
+  # The same content in a file that is neither BUILD- nor WORKSPACE-like
+  cp input tmp.12345
+  $buildozer --buildifier= 'set name baz' "$PWD/tmp.12345:bar"
+  diff -u expected tmp.12345 || fail "Output didn't match"
+
+  # An external buildifier gets the matching --type
+  printf '#!/bin/sh\necho "# $1"\ncat\n' > fake_buildifier
+  chmod +x fake_buildifier
+  $buildozer --buildifier="$PWD/fake_buildifier" 'set name baz' '-:bar' < input > output
+  (echo "# --type=workspace"; cat expected) | diff -u - output || fail "Output didn't match"
+}
+
+# BUCK is a build file for buildozer, even though the parser doesn't know the name
+function test_buck_moves_loads_to_top() {
+  mkdir -p buck
+  cat > buck/BUCK <<EOF
+a(name = "a")
+
+load(":foo.bzl", "foo")
+
+foo(name = "bar")
+EOF
+  cat > expected <<EOF
+load(":foo.bzl", "foo")
+
+a(name = "a")
+
+foo(name = "baz")
+EOF
+  $buildozer --buildifier= 'set name baz' '//buck:bar'
+  diff -u expected buck/BUCK || fail "Output didn't match"
+
+  # An external buildifier gets the matching --type
+  printf '#!/bin/sh\necho "# $1"\n' > fake_buildifier
+  chmod +x fake_buildifier
+  $buildozer --buildifier="$PWD/fake_buildifier" 'set name bar' '//buck:baz'
+  echo "# --type=build" | diff -u - buck/BUCK || fail "Output didn't match"
+}
+
 # Test for selectively adding to specific rule types
 function test_add_dep_filtered() {
   in='go_library(
