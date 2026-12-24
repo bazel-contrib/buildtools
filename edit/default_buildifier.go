@@ -29,11 +29,7 @@ func (b *defaultBuildifier) Buildify(opts *Options, f *build.File) ([]byte, erro
 		return build.Format(newF), nil
 	}
 
-	fileType := "build"
-	if f.Type == build.TypeWorkspace {
-		fileType = "workspace"
-	}
-	cmd := exec.Command(opts.Buildifier, "--type="+fileType)
+	cmd := exec.Command(opts.Buildifier, "--type=build")
 	data := build.Format(f)
 	cmd.Stdin = bytes.NewBuffer(data)
 	stdout := bytes.NewBuffer(nil)

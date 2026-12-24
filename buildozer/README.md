@@ -64,8 +64,6 @@ macros.
    `//pkg:%123`.
   * Use the special package name `-` to read the BUILD file from the standard
     input instead of from a local file in the package directory: `-:all_tests`.
-    The file type is unknown in this case, so `load` statements aren't moved to
-    the top, as that could break a WORKSPACE file.
     (It is presumably not useful to both use a `-` package name and use the `-f
     -` flag to read commands from the standard input.)
 

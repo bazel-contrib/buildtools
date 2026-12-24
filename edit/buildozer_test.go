@@ -1246,34 +1246,14 @@ func TestExecuteCommandsOnInlineFile(t *testing.T) {
 				``}, "\n")),
 		},
 		{
-			name: "unknown_file_type_keeps_loads_in_place",
+			name: "unknown_file_type_formats_new_values",
 			fileContent: []byte(strings.Join([]string{
-				`workspace(name = "ws")`,
-				``,
-				`http_archive(`,
-				`    name = "rules_foo",`,
-				`    url = "https://example.com/rules_foo.zip",`,
-				`)`,
-				``,
-				`load("@rules_foo//:defs.bzl", "foo")`,
-				``,
-				`foo(`,
-				`    name = "bar",`,
-				`)`,
+				`foo(name = "bar")`,
 				``}, "\n")),
 			commands: []string{
 				"set mode f(a=1,b=0755)|-:bar",
 			},
 			wantOutput: []byte(strings.Join([]string{
-				`workspace(name = "ws")`,
-				``,
-				`http_archive(`,
-				`    name = "rules_foo",`,
-				`    url = "https://example.com/rules_foo.zip",`,
-				`)`,
-				``,
-				`load("@rules_foo//:defs.bzl", "foo")`,
-				``,
 				`foo(`,
 				`    name = "bar",`,
 				`    mode = f(`,
@@ -1281,52 +1261,6 @@ func TestExecuteCommandsOnInlineFile(t *testing.T) {
 				`        b = 0o755,`,
 				`    ),`,
 				`)`,
-				``}, "\n")),
-		},
-		{
-			name: "unknown_file_type_with_loads_on_top",
-			fileContent: []byte(strings.Join([]string{
-				`load(":foo.bzl", "foo")`,
-				``,
-				`foo(`,
-				`    name = "bar",`,
-				`)`,
-				``}, "\n")),
-			commands: []string{
-				"new_load :baz.bzl baz|-:__pkg__",
-				"add deps :b :a|-:bar",
-			},
-			wantOutput: []byte(strings.Join([]string{
-				`load(":baz.bzl", "baz")`,
-				`load(":foo.bzl", "foo")`,
-				``,
-				`foo(`,
-				`    name = "bar",`,
-				`    deps = [`,
-				`        ":a",`,
-				`        ":b",`,
-				`    ],`,
-				`)`,
-				``}, "\n")),
-		},
-		{
-			name: "build_file_moves_loads_to_top",
-			fileContent: []byte(strings.Join([]string{
-				`a(name = "a")`,
-				``,
-				`load(":foo.bzl", "foo")`,
-				``,
-				`foo(name = "bar")`,
-				``}, "\n")),
-			commands: []string{
-				"set name baz|//package/path:bar",
-			},
-			wantOutput: []byte(strings.Join([]string{
-				`load(":foo.bzl", "foo")`,
-				``,
-				`a(name = "a")`,
-				``,
-				`foo(name = "baz")`,
 				``}, "\n")),
 		},
 	}
@@ -1340,44 +1274,6 @@ func TestExecuteCommandsOnInlineFile(t *testing.T) {
 
 			if diff := cmp.Diff(tc.wantOutput, output); diff != "" {
 				t.Errorf("%s: (-want +got): %s", tc.name, diff)
-			}
-		})
-	}
-}
-
-func TestExecuteCommandsOnInlineFileBuildFileNames(t *testing.T) {
-	tests := []struct {
-		name           string
-		buildFileNames [3]string
-		file           string
-	}{
-		{
-			name:           "buck",
-			buildFileNames: BuildFileNames,
-			file:           "pkg/BUCK",
-		},
-		{
-			name:           "custom_name",
-			buildFileNames: [3]string{"BUILD.bazel", "BUILD", "TARGETS"},
-			file:           "pkg/TARGETS",
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			orig := BuildFileNames
-			t.Cleanup(func() { BuildFileNames = orig })
-			BuildFileNames = tc.buildFileNames
-			t.Chdir(newTempWorkspace(t, nil, []string{tc.file}))
-
-			input := "a(name = \"a\")\n\nload(\":foo.bzl\", \"foo\")\n\nfoo(name = \"bar\")\n"
-			want := "load(\":foo.bzl\", \"foo\")\n\na(name = \"a\")\n\nfoo(name = \"baz\")\n"
-			got, err := ExecuteCommandsOnInlineFile([]byte(input), []string{"set name baz|//pkg:bar"})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if diff := cmp.Diff(want, string(got)); diff != "" {
-				t.Errorf("(-want +got): %s", diff)
 			}
 		})
 	}

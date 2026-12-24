@@ -22,20 +22,16 @@ import (
 	"github.com/bazel-contrib/buildtools/v10/edit"
 )
 
-func TestUnknownFileTypeKeepsLoadsInPlace(t *testing.T) {
-	input := `a(name = "a")
-
-load(":foo.bzl", "foo")
-
-foo(name = "bar")
+func TestUnknownFileTypeFormatsNewValues(t *testing.T) {
+	want := `foo(
+    name = "bar",
+    mode = f(
+        a = 1,
+        b = 0o755,
+    ),
+)
 `
-	want := `a(name = "a")
-
-load(":foo.bzl", "foo")
-
-foo(name = "baz")
-`
-	got, err := edit.ExecuteCommandsOnInlineFile([]byte(input), []string{"set name baz|-:bar"})
+	got, err := edit.ExecuteCommandsOnInlineFile([]byte(`foo(name = "bar")`), []string{"set mode f(a=1,b=0755)|-:bar"})
 	if err != nil {
 		t.Fatal(err)
 	}
