@@ -1809,6 +1809,26 @@ function test_file() {
   check_file_test
 }
 
+# Test that new values are fully formatted if the file name doesn't tell the file type
+function test_unknown_file_type_formats_new_values() {
+  mkdir -p buck
+  echo 'foo(name = "bar")' > buck/BUCK
+  cat > expected <<EOF
+foo(
+    name = "bar",
+    mode = f(
+        a = 1,
+        b = 0o755,
+    ),
+)
+EOF
+  $buildozer --buildifier= 'set mode f(a=1,b=0755)' '-:bar' < buck/BUCK > output
+  diff -u expected output || fail "Output didn't match"
+
+  $buildozer --buildifier= 'set mode f(a=1,b=0755)' '//buck:bar'
+  diff -u expected buck/BUCK || fail "Output didn't match"
+}
+
 # Test for selectively adding to specific rule types
 function test_add_dep_filtered() {
   in='go_library(

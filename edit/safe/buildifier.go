@@ -28,5 +28,7 @@ func (b *buildifier) Buildify(_ *edit.Options, f *build.File) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The file type isn't always known from the path, e.g. when reading from stdin.
+	newF.Type = f.Type
 	return build.Format(newF), nil
 }

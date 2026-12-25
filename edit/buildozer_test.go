@@ -1245,6 +1245,24 @@ func TestExecuteCommandsOnInlineFile(t *testing.T) {
 				`)`,
 				``}, "\n")),
 		},
+		{
+			name: "unknown_file_type_formats_new_values",
+			fileContent: []byte(strings.Join([]string{
+				`foo(name = "bar")`,
+				``}, "\n")),
+			commands: []string{
+				"set mode f(a=1,b=0755)|-:bar",
+			},
+			wantOutput: []byte(strings.Join([]string{
+				`foo(`,
+				`    name = "bar",`,
+				`    mode = f(`,
+				`        a = 1,`,
+				`        b = 0o755,`,
+				`    ),`,
+				`)`,
+				``}, "\n")),
+		},
 	}
 
 	for _, tc := range tests {
