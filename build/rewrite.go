@@ -686,7 +686,8 @@ func sortStringExprs(list []Expr) []Expr {
 			list = append(list[:i+len(chunk)], list[j:]...)
 		}
 
-		i = j
+		// The chunk is shorter than j-i if duplicates have been removed.
+		i += len(chunk)
 	}
 
 	return list
