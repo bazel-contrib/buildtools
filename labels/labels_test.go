@@ -21,32 +21,40 @@ import (
 )
 
 var parseLabelTests = []struct {
-	in     string
-	repo   string
-	pkg    string
-	target string
+	in        string
+	repo      string
+	pkg       string
+	target    string
+	canonical bool
 }{
-	{"//devtools/buildozer:rule", "", "devtools/buildozer", "rule"},
-	{"devtools/buildozer:rule", "", "devtools/buildozer", "rule"},
-	{"//devtools/buildozer", "", "devtools/buildozer", "buildozer"},
-	{"//base", "", "base", "base"},
-	{"//base:", "", "base", "base"},
-	{"@r//devtools/buildozer:rule", "r", "devtools/buildozer", "rule"},
-	{"@r//devtools/buildozer", "r", "devtools/buildozer", "buildozer"},
-	{"@r//base", "r", "base", "base"},
-	{"@r//base:", "r", "base", "base"},
-	{"@foo", "foo", "", "foo"},
-	{":label", "", "", "label"},
-	{"label", "", "", "label"},
-	{"/abs/path/to/WORKSPACE:rule", "", "/abs/path/to/WORKSPACE", "rule"},
+	{"//devtools/buildozer:rule", "", "devtools/buildozer", "rule", false},
+	{"devtools/buildozer:rule", "", "devtools/buildozer", "rule", false},
+	{"//devtools/buildozer", "", "devtools/buildozer", "buildozer", false},
+	{"//base", "", "base", "base", false},
+	{"//base:", "", "base", "base", false},
+	{"@r//devtools/buildozer:rule", "r", "devtools/buildozer", "rule", false},
+	{"@r//devtools/buildozer", "r", "devtools/buildozer", "buildozer", false},
+	{"@r//base", "r", "base", "base", false},
+	{"@r//base:", "r", "base", "base", false},
+	{"@foo", "foo", "", "foo", false},
+	{"@@r//devtools/buildozer:rule", "r", "devtools/buildozer", "rule", true},
+	{"@@r//devtools/buildozer", "r", "devtools/buildozer", "buildozer", true},
+	{"@@r//base", "r", "base", "base", true},
+	{"@@r//base:", "r", "base", "base", true},
+	{"@@foo", "foo", "", "foo", true},
+	{"@@foo//:foo", "foo", "", "foo", true},
+	{"@@//devtools/buildozer:rule", "", "devtools/buildozer", "rule", true},
+	{":label", "", "", "label", false},
+	{"label", "", "", "label", false},
+	{"/abs/path/to/WORKSPACE:rule", "", "/abs/path/to/WORKSPACE", "rule", false},
 }
 
 func TestParseLabel(t *testing.T) {
 	for i, tt := range parseLabelTests {
 		l := Parse(tt.in)
-		if l.Repository != tt.repo || l.Package != tt.pkg || l.Target != tt.target {
-			t.Errorf("%d. Parse(%q) => (%q, %q, %q), want (%q, %q, %q)",
-				i, tt.in, l.Repository, l.Package, l.Target, tt.repo, tt.pkg, tt.target)
+		if l.Repository != tt.repo || l.Package != tt.pkg || l.Target != tt.target || l.Canonical != tt.canonical {
+			t.Errorf("%d. Parse(%q) => (%q, %q, %q, %v), want (%q, %q, %q, %v)",
+				i, tt.in, l.Repository, l.Package, l.Target, l.Canonical, tt.repo, tt.pkg, tt.target, tt.canonical)
 		}
 	}
 }
@@ -72,6 +80,13 @@ var shortenLabelTests = []struct {
 	{"@foo//devtools:foo", "", "@foo//devtools:foo"},
 	{"@foo//devtools:foo", "devtools", "@foo//devtools:foo"},
 	{"@foo//foo:foo", "", "@foo//foo"},
+	{"@@r//devtools/buildozer:rule", "devtools/buildozer", "@@r//devtools/buildozer:rule"},
+	{"@@r//devtools/buildozer:buildozer", "devtools/buildozer", "@@r//devtools/buildozer"},
+	{"@@r//devtools/buildozer", "devtools/buildozer", "@@r//devtools/buildozer"},
+	{"@@r:rule", "", "@@r:rule"},
+	{"@@r", "", "@@r"},
+	{"@@foo//:foo", "", "@@foo"},
+	{"@@//devtools/buildozer:rule", "devtools/buildozer", "@@//devtools/buildozer:rule"},
 	{":local", "", ":local"},
 	{"something else", "", "something else"},
 	{"/path/to/file", "path/to", "/path/to/file"},
@@ -96,6 +111,13 @@ var labelsEqualTests = []struct {
 }{
 	{"//devtools/buildozer:rule", "rule", "devtools/buildozer", true},
 	{"//devtools/buildozer:rule", "rule:jar", "devtools", false},
+	{"@@foo//bar:baz", "@@foo//bar:baz", "pkg", true},
+	{"@@foo//bar:baz", "@foo//bar:baz", "pkg", false},
+	{"@@foo", "@@foo//:foo", "pkg", true},
+	{"@@foo", "@foo", "pkg", false},
+	{"@@//pkg:a", "//pkg:a", "pkg", false},
+	{"@@//pkg:a", ":a", "pkg", false},
+	{"@//pkg:a", ":a", "pkg", true},
 }
 
 func TestLabelsEqual(t *testing.T) {
