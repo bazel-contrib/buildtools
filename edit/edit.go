@@ -1021,6 +1021,87 @@ func DictionaryDelete(dict *build.DictExpr, key string) (deleted build.Expr) {
 	return deleted
 }
 
+// unionOperands returns the operands of a "|" expression from left to right,
+// or just the expression itself if it isn't a union. Parentheses are ignored.
+func unionOperands(e build.Expr) []build.Expr {
+	if paren, ok := e.(*build.ParenExpr); ok {
+		return unionOperands(paren.X)
+	}
+	if union, ok := e.(*build.BinaryExpr); ok && union.Op == "|" {
+		return append(unionOperands(union.X), unionOperands(union.Y)...)
+	}
+	return []build.Expr{e}
+}
+
+// dictOrSelectHasKey returns whether the expression is a dict with the given
+// key, or a select statement with the key in the dict of any of its branches.
+func dictOrSelectHasKey(e build.Expr, key string) bool {
+	if dict, ok := e.(*build.DictExpr); ok {
+		return DictionaryGet(dict, key) != nil
+	}
+	for _, s := range AllSelects(e) {
+		if len(s.List) == 0 {
+			continue
+		}
+		branches, ok := s.List[0].(*build.DictExpr)
+		if !ok {
+			continue
+		}
+		for _, kv := range branches.List {
+			if dictUnionHasKey(kv.Value, key) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// dictUnionHasKey returns whether any dict or select statement in a union has
+// the given key.
+func dictUnionHasKey(e build.Expr, key string) bool {
+	for _, operand := range unionOperands(e) {
+		if dictOrSelectHasKey(operand, key) {
+			return true
+		}
+	}
+	return false
+}
+
+// dictForKey returns the dict in which the key of a dict attribute should be
+// set, together with the resulting value of the attribute. The current value
+// may be a union of dicts, select statements and other expressions. If it has
+// no suitable dict, a new one is appended to it.
+func dictForKey(e build.Expr, key string) (*build.DictExpr, build.Expr) {
+	if ident, ok := e.(*build.Ident); e == nil || ok && ident.Name == "None" {
+		dict := &build.DictExpr{}
+		return dict, dict
+	}
+
+	// The rightmost operand of a union takes precedence, a value to the left of
+	// an operand that has the same key would have no effect.
+	var dict *build.DictExpr
+	operands := unionOperands(e)
+	for i := len(operands) - 1; i >= 0; i-- {
+		if d, ok := operands[i].(*build.DictExpr); ok {
+			dict = d
+		}
+		if dictOrSelectHasKey(operands[i], key) {
+			break
+		}
+	}
+	if dict == nil {
+		if len(operands) == 1 {
+			switch e.(type) {
+			case *build.BinaryExpr, *build.ConditionalExpr:
+				e = &build.ParenExpr{X: e}
+			}
+		}
+		dict = &build.DictExpr{}
+		e = &build.BinaryExpr{X: e, Op: "|", Y: dict}
+	}
+	return dict, e
+}
+
 // RenameAttribute renames an attribute in a rule.
 func RenameAttribute(r *build.Rule, oldName, newName string) error {
 	if r.Attr(newName) != nil {
