@@ -1414,6 +1414,58 @@ type s6[s7] = s8
 		scopeEverywhere)
 }
 
+func TestWarnUnusedLoadAutoFixable(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		want  []bool
+	}{
+		{
+			name:  "single unused symbol",
+			input: "load(\":f.bzl\", \"a\", \"b\")\nfoo(a)",
+			want:  []bool{true},
+		},
+		{
+			name:  "multiple unused symbols",
+			input: "load(\":f.bzl\", \"a\", \"b\", \"c\", \"d\")\nfoo(a)",
+			want:  []bool{true, true, true},
+		},
+		{
+			name:  "all symbols unused",
+			input: "load(\":f.bzl\", \"a\", \"b\")",
+			want:  []bool{true, true},
+		},
+		{
+			name:  "unused and duplicated symbols",
+			input: "load(\":f.bzl\", \"a\", \"b\")\nload(\":f.bzl\", \"a\", \"c\")\nfoo(a)",
+			want:  []bool{true, true, true},
+		},
+		{
+			name:  "different symbol with the same name is not fixable",
+			input: "load(\":f.bzl\", \"a\")\nload(\":g.bzl\", \"a\", \"b\")\nfoo(a)",
+			want:  []bool{false, true},
+		},
+		{
+			name:  "unused symbols in separate load statements",
+			input: "load(\":f.bzl\", \"a\", \"b\")\nload(\":g.bzl\", \"c\", \"d\")\nfoo(a, c)",
+			want:  []bool{true, true},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			findings := getFindings("load", tc.input, build.TypeBuild)
+			if len(findings) != len(tc.want) {
+				t.Fatalf("got %d findings, want %d", len(findings), len(tc.want))
+			}
+			for i, f := range findings {
+				if f.AutoFixable != tc.want[i] {
+					t.Errorf("finding %d (%q): AutoFixable = %v, want %v", i, f.Message, f.AutoFixable, tc.want[i])
+				}
+			}
+		})
+	}
+}
+
 func TestUninitializedVariable(t *testing.T) {
 	checkFindings(t, "uninitialized", `
 def foo(x):

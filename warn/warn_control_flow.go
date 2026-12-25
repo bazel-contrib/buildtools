@@ -848,6 +848,7 @@ func unusedLoadWarning(f *build.File) []*LinterFinding {
 
 		// Findings related to the current load statement
 		loadFindings := []*LinterFinding{}
+		fixableFindings := []*LinterFinding{}
 
 		// Copy the `load` object to provide a replacement if needed
 		load := *originalLoad
@@ -874,6 +875,7 @@ func unusedLoadWarning(f *build.File) []*LinterFinding {
 					i--
 					loadFindings = append(loadFindings, makeLinterFinding(to,
 						fmt.Sprintf("Symbol %q has already been loaded on line %d. Please remove it.", to.Name, origin.line)))
+					fixableFindings = append(fixableFindings, loadFindings[len(loadFindings)-1])
 					continue
 				}
 
@@ -894,6 +896,7 @@ func unusedLoadWarning(f *build.File) []*LinterFinding {
 
 				loadFindings = append(loadFindings, makeLinterFinding(to,
 					fmt.Sprintf("Loaded symbol %q is unused. Please remove it.\nTo disable the warning, add '@unused' in a comment.", to.Name)))
+				fixableFindings = append(fixableFindings, loadFindings[len(loadFindings)-1])
 				if f.Type == build.TypeDefault || f.Type == build.TypeBzl {
 					loadFindings[len(loadFindings)-1].Message += fmt.Sprintf(`
 If you want to re-export a symbol, use the following pattern:
@@ -929,7 +932,9 @@ If you want to re-export a symbol, use the following pattern:
 		//     load(":foo.bzl")
 		//
 		// A workaround is to attach the full replacement to the first finding.
-		loadFindings[0].Replacement = []LinterReplacement{replacement}
+		for _, finding := range fixableFindings {
+			finding.Replacement = []LinterReplacement{replacement}
+		}
 		findings = append(findings, loadFindings...)
 	}
 	return findings
