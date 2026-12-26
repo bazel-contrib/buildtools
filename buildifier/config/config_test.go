@@ -868,3 +868,95 @@ func TestFindTablePath(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadFileTablesPath(t *testing.T) {
+	tests := []struct {
+		name   string
+		config string
+		files  []string
+		want   string
+	}{
+		{
+			name:   "next-to-config",
+			config: "configs/buildifier.json",
+			files:  []string{"configs/tables.json"},
+			want:   "configs/tables.json",
+		},
+		{
+			name:   "config-dir-preferred-over-working-dir",
+			config: "configs/buildifier.json",
+			files:  []string{"configs/tables.json", "wd/tables.json"},
+			want:   "configs/tables.json",
+		},
+		{
+			name:   "config-in-parent-of-working-dir",
+			config: ".buildifier.json",
+			files:  []string{"tables.json", "wd/tables.json"},
+			want:   "tables.json",
+		},
+		{
+			name:   "fallback-to-working-dir",
+			config: "configs/buildifier.json",
+			files:  []string{"wd/tables.json"},
+			want:   "wd/tables.json",
+		},
+		{
+			name:   "fallback-to-parent-of-working-dir",
+			config: "configs/buildifier.json",
+			files:  []string{"tables.json"},
+			want:   "tables.json",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			// On MacOS "/tmp" is a symlink to "/private/tmp". Resolve it to make the testing easier
+			tmp, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			wd := filepath.Join(tmp, "wd")
+			if err := os.Mkdir(wd, os.ModePerm); err != nil {
+				t.Fatal(err)
+			}
+			t.Chdir(wd)
+
+			write := func(file, content string) {
+				path := filepath.Join(tmp, file)
+				if err := os.MkdirAll(filepath.Dir(path), os.ModePerm); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			write(tc.config, `{"tables": "tables.json", "addTables": "tables.json"}`)
+			for _, file := range tc.files {
+				write(file, "{}")
+			}
+
+			c := New()
+			c.ConfigPath = filepath.Join("..", tc.config)
+			if err := c.LoadFile(); err != nil {
+				t.Fatalf("LoadFile() error = %v", err)
+			}
+
+			want := filepath.Join(tmp, tc.want)
+			for field, file := range map[string]string{
+				"TablesPath":    c.TablesPath,
+				"AddTablesPath": c.AddTablesPath,
+			} {
+				got, err := findTablesPath(file)
+				if err != nil {
+					t.Fatalf("%s: findTablesPath(%q) error = %v", field, file, err)
+				}
+				if got, err = filepath.Abs(got); err != nil {
+					t.Fatal(err)
+				}
+				if got != want {
+					t.Errorf("%s = %q, want %q", field, got, want)
+				}
+			}
+		})
+	}
+}

@@ -121,9 +121,11 @@ type Config struct {
 	// multiple files in the style of tkdiff (default false)
 	MultiDiff bool `json:"multiDiff,omitempty"`
 	// TablesPath is the path to JSON file with custom table definitions that
-	// will replace the built-in tables
+	// will replace the built-in tables. In a config file, a relative path is
+	// resolved relative to the directory of that file first.
 	TablesPath string `json:"tables,omitempty"`
-	// AddTablesPath path to JSON file with custom table definitions which will be merged with the built-in tables
+	// AddTablesPath path to JSON file with custom table definitions which will be merged with the built-in tables.
+	// In a config file, a relative path is resolved relative to the directory of that file first.
 	AddTablesPath string `json:"addTables,omitempty"`
 	// WorkspaceRelativePath - assume BUILD file has this path relative to the workspace directory
 	WorkspaceRelativePath string `json:"path,omitempty"`
@@ -146,14 +148,34 @@ type Config struct {
 	LintWarnings []string `json:"-"`
 }
 
-// LoadFile unmarshals JSON file from the ConfigPath field.
+// LoadFile unmarshals JSON file from the ConfigPath field. Relative paths to
+// table files are resolved relative to the directory of the config file.
 func (c *Config) LoadFile() error {
 	file, err := os.Open(c.ConfigPath)
 	if err != nil {
 		return err
 	}
 	defer file.Close()
-	return c.LoadReader(file)
+	if err := c.LoadReader(file); err != nil {
+		return err
+	}
+	configDir := filepath.Dir(c.ConfigPath)
+	c.TablesPath = resolveTablesPath(configDir, c.TablesPath)
+	c.AddTablesPath = resolveTablesPath(configDir, c.AddTablesPath)
+	return nil
+}
+
+// resolveTablesPath returns the path of the given table file relative to
+// configDir if it exists there. Otherwise the path is returned unchanged, to be
+// looked up from the current working directory by findTablesPath.
+func resolveTablesPath(configDir, file string) string {
+	if file == "" || filepath.IsAbs(file) {
+		return file
+	}
+	if path := filepath.Join(configDir, file); wspace.IsRegularFile(path) {
+		return path
+	}
+	return file
 }
 
 // LoadReader unmarshals JSON data from the given reader. JSON with comments
