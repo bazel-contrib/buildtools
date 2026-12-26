@@ -53,11 +53,11 @@ def buildifier_attr_factory(test_rule = False):
         "mode": attr.string(
             default = "fix" if not test_rule else "diff",
             doc = "Formatting mode",
-            values = ["check", "diff", "print_if_changed"] + ["fix"] if not test_rule else [],
+            values = ["check", "diff", "print_if_changed"] + (["fix"] if not test_rule else []),
         ),
         "lint_mode": attr.string(
             doc = "Linting mode",
-            values = ["", "warn"] + ["fix"] if not test_rule else [],
+            values = ["", "warn"] + (["fix"] if not test_rule else []),
         ),
         "lint_warnings": attr.string_list(
             allow_empty = True,
