@@ -1138,6 +1138,34 @@ function test_set_if_absent_override_expr() {
 )'
 }
 
+function test_dict_set_with_select() {
+  in='cc_library(
+    name = "lib",
+    a_dictionary_attribute = {
+        "key1": "val1",
+    } | select({
+        "@platforms//cpu:arm64": {
+            "key2": "val2",
+        },
+        "//conditions:default": {},
+    }),
+)'
+
+  run "$in" 'dict_set a_dictionary_attribute "key3":"val3"' '//pkg:lib'
+  assert_equals 'cc_library(
+    name = "lib",
+    a_dictionary_attribute = {
+        "key1": "val1",
+        "key3": "val3",
+    } | select({
+        "@platforms//cpu:arm64": {
+            "key2": "val2",
+        },
+        "//conditions:default": {},
+    }),
+)'
+}
+
 function test_set_custom_code() {
   in='cc_test(name = "a")'
 
