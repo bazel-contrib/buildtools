@@ -1150,6 +1150,19 @@ EOF
 $buildifier --lint=warn --warnings=allowed-symbol-load-locations -tables=buildifier.tables BUILD 2> report || true
 diff -u report_golden report || die "$1: wrong console output for allowed symbol load locations"
 
+# A table file named in a config file is found relative to the config file
+mkdir ../tables_config
+mv buildifier.tables ../tables_config/buildifier.tables
+echo '{"tables": "buildifier.tables"}' > ../tables_config/buildifier.json
+echo 'load(":f.bzl", "s1")' > BUILD
+$buildifier --lint=warn --warnings=allowed-symbol-load-locations -config=../tables_config/buildifier.json BUILD 2> report || true
+diff -u <(head -n 1 report_golden) report || die "$1: wrong console output for tables given in a config file in another directory"
+
+# A path given by a flag is still relative to the working directory
+echo '{}' > buildifier.tables
+$buildifier --lint=warn --warnings=allowed-symbol-load-locations -config=../tables_config/buildifier.json -tables=buildifier.tables BUILD 2> report || true
+diff -u /dev/null report || die "$1: -tables should override the config file and be relative to the working directory"
+
 cd ../..
 
 # Test that buildifier cannot write to symlinks pointing outside the workspace or directory
