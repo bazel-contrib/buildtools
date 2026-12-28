@@ -11,6 +11,7 @@ Warning categories supported by buildifier's linter:
   * [`attr-output-default`](#attr-output-default)
   * [`attr-package-metadata`](#attr-package-metadata)
   * [`attr-single-file`](#attr-single-file)
+  * [`broad-glob`](#broad-glob)
   * [`build-args-kwargs`](#build-args-kwargs)
   * [`bzl-visibility`](#bzl-visibility)
   * [`confusing-name`](#confusing-name)
@@ -92,6 +93,7 @@ Warning categories supported by buildifier's linter:
   * [`positional-args`](#positional-args)
   * [`print`](#print)
   * [`provider-params`](#provider-params)
+  * [`recursive-glob`](#recursive-glob)
   * [`redefined-variable`](#redefined-variable)
   * [`repository-name`](#repository-name)
   * [`return-value`](#return-value)
@@ -252,6 +254,22 @@ Using `package_metadata` as an attribute name may cause unexpected behavior. Its
 
 The `single_file` [attribute](https://docs.bazel.build/versions/main/skylark/lib/attr.html)
 is deprecated, please use `allow_single_file` instead.
+
+--------------------------------------------------------------------------------
+
+## <a name="broad-glob"></a>Glob pattern is too broad
+
+  * Category name: `broad-glob`
+  * Automatic fix: no
+  * [Suppress the warning](#suppress): `# buildifier: disable=broad-glob`
+
+An open-ended include pattern can pick up temporary files created by editors,
+causing unnecessary rebuilds. Specify the file extensions you need.
+
+```diff
+- glob(["src/*"])
++ glob(["src/*.cc", "src/*.h"])
+```
 
 --------------------------------------------------------------------------------
 
@@ -1278,6 +1296,23 @@ NoneInfo = provider("This provider cannot have fields.", fields = [])
 ```
 
 See the [documentation for providers](https://docs.bazel.build/versions/main/skylark/lib/globals.html#provider).
+
+--------------------------------------------------------------------------------
+
+## <a name="recursive-glob"></a>Glob pattern is recursive
+
+  * Category name: `recursive-glob`
+  * Automatic fix: no
+  * [Suppress the warning](#suppress): `# buildifier: disable=recursive-glob`
+
+A `**` path component matches any number of directories. Even a pattern like
+`src/**/*.cc` can silently include files from new subdirectories. List the
+intended directories explicitly.
+
+```diff
+- glob(["src/**/*.cc"])
++ glob(["src/*.cc", "src/lib/*.cc"])
+```
 
 --------------------------------------------------------------------------------
 

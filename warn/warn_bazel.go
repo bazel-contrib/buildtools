@@ -33,26 +33,28 @@ import (
 //     args = ["$(location " + src + ")", "$(location " + gen + ")"],
 var locationMakeVariableRe = regexp.MustCompile(`\$\(locations?(?:\s[^)]*)?`)
 
-func constantGlobPatternWarning(expr build.Expr) []*LinterFinding {
-	findings := []*LinterFinding{}
-	for _, patterns := range edit.AllLists(expr) {
-		for _, expr := range patterns.List {
-			str, ok := expr.(*build.StringExpr)
-			if !ok {
-				continue
-			}
-			if !strings.Contains(str.Value, "*") {
-				message := fmt.Sprintf(
-					`Glob pattern %q has no wildcard ('*'). Constant patterns can be error-prone, move the file outside the glob.`, str.Value)
-				findings = append(findings, makeLinterFinding(expr, message))
-				return findings // at most one warning per glob
-			}
-		}
-	}
-	return findings
+func constantGlobWarning(f *build.File) []*LinterFinding {
+	return globWarning(f, func(pattern string) bool {
+		return !strings.Contains(pattern, "*")
+	}, `Glob pattern %q has no wildcard ('*'). Constant patterns can be error-prone, move the file outside the glob.`)
 }
 
-func constantGlobWarning(f *build.File) []*LinterFinding {
+var recursiveGlobPattern = regexp.MustCompile(`(^|/)\*\*($|/)`)
+
+func broadGlobWarning(f *build.File) []*LinterFinding {
+	return globWarning(f, func(pattern string) bool {
+		// Report recursive patterns only under recursive-glob.
+		return strings.HasSuffix(pattern, "*") && !recursiveGlobPattern.MatchString(pattern)
+	}, `Glob pattern %q is too broad and may include temporary files. Specify the file extensions you need.`)
+}
+
+func recursiveGlobWarning(f *build.File) []*LinterFinding {
+	return globWarning(f, recursiveGlobPattern.MatchString,
+		`Glob pattern %q is recursive. List the intended directories explicitly.`)
+}
+
+// globWarning reports the first matching literal include pattern in each glob call.
+func globWarning(f *build.File, matches func(string) bool, format string) []*LinterFinding {
 	switch f.Type {
 	case build.TypeBuild, build.TypeWorkspace, build.TypeBzl:
 	default:
@@ -70,19 +72,17 @@ func constantGlobWarning(f *build.File) []*LinterFinding {
 		if !ok || ident.Name != "glob" {
 			return
 		}
-		for _, arg := range call.List {
-			assignExpr, ok := arg.(*build.AssignExpr)
-			if !ok {
-				// first arg is unnamed
-				findings = append(findings, constantGlobPatternWarning(arg)...)
-				return // at most one warning per glob
+		include := call.List[0]
+		if _, named := include.(*build.AssignExpr); named {
+			include = build.NewRule(call).Attr("include")
+		}
+		for _, patterns := range edit.AllLists(include) {
+			for _, expr := range patterns.List {
+				if str, ok := expr.(*build.StringExpr); ok && matches(str.Value) {
+					findings = append(findings, makeLinterFinding(str, fmt.Sprintf(format, str.Value)))
+					return
+				}
 			}
-			str, ok := assignExpr.LHS.(*build.Ident)
-			if !ok || str.Name != "include" {
-				continue
-			}
-			findings = append(findings, constantGlobPatternWarning(assignExpr.RHS)...)
-			return // at most one warning per glob
 		}
 	})
 	return findings
