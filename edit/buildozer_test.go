@@ -1911,8 +1911,13 @@ func TestBuildozerMarshalErrors(t *testing.T) {
 }
 
 func TestTargetExpressionToBuildFilesUnresolvedCWD(t *testing.T) {
-	if runtime.GOOS == "windows" {
+	switch runtime.GOOS {
+	case "windows":
 		t.Skip("cannot remove current working directory on Windows")
+	case "darwin":
+		// macOS libc getcwd resolves via F_GETPATH / vnode cache, so os.Getwd
+		// continues to succeed after the current directory has been unlinked.
+		t.Skip("os.Getwd still resolves an unlinked current working directory on macOS")
 	}
 	dead := filepath.Join(t.TempDir(), "gone")
 	if err := os.Mkdir(dead, 0755); err != nil {
