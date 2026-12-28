@@ -17,6 +17,7 @@ limitations under the License.
 package edit
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -334,7 +335,10 @@ func runTestTargetExpressionToBuildFiles(t *testing.T, buildFileName string) {
 			defer os.Chdir(cwd)
 		}
 
-		buildFiles := targetExpressionToBuildFiles(tc.rootDir, tc.target, true)
+		buildFiles, err := targetExpressionToBuildFiles(tc.rootDir, tc.target, true)
+		if err != nil {
+			t.Fatalf("targetExpressionToBuildFiles(%q, %q) unexpected error: %v", tc.rootDir, tc.target, err)
+		}
 		expectedBuildFilesMap := make(map[string]bool)
 		buildFilesMap := make(map[string]bool)
 		for _, buildFile := range buildFiles {
@@ -1770,5 +1774,155 @@ func TestCmdPrintAllLists(t *testing.T) {
 				t.Errorf("Buildozer(opts, %q) stderr = %q, want %q", tc.args, got, tc.wantErr)
 			}
 		})
+	}
+}
+
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) {
+	return 0, errors.New("write failed")
+}
+
+func TestParseCommandsValidation(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{name: "too_few_args", args: []string{"add deps", "//:a"}},
+		{name: "too_many_args", args: []string{"rename a b extra", "//:a"}},
+		{name: "set_kind_without_value", args: []string{"set kind", "//:a"}},
+		{name: "set_raw_expr_without_value", args: []string{"set srcs:expr", "//:a"}},
+		{name: "set_if_absent_raw_expr_without_value", args: []string{"set_if_absent srcs:expr", "//:a"}},
+		{name: "use_repo_add_without_name", args: []string{"use_repo_add dev @repo//ext.bzl", "//MODULE.bazel:all"}},
+		{name: "use_repo_remove_without_name", args: []string{"use_repo_remove dev @repo//ext.bzl", "//MODULE.bazel:all"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var ue usageError
+			if _, _, err := parseCommands(tc.args); !errors.As(err, &ue) {
+				t.Errorf("parseCommands(%q) err = %v, want usageError", tc.args, err)
+			}
+		})
+	}
+
+	wsDir := filepath.Join(t.TempDir(), "ws")
+	if err := os.MkdirAll(wsDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(wsDir, "WORKSPACE"), nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(wsDir, "BUILD"), []byte("foo(\n    name = \"a\",\n    deps = [\":x\"],\n)\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name    string
+		args    []string
+		wantErr string
+	}{
+		{name: "set_unknown_attr_type", args: []string{"set deps:foo bar", "//:a"}, wantErr: `unknown attr type: "foo"`},
+		{name: "set_if_absent_unknown_attr_type", args: []string{"set_if_absent deps:foo bar", "//:a"}, wantErr: `unknown attr type: "foo"`},
+		{name: "set_if_absent_kind", args: []string{"set_if_absent kind", "//:a"}, wantErr: "setting 'kind' is not allowed for set_if_absent"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, _, err := parseCommands(tc.args); err != nil {
+				t.Fatalf("parseCommands(%q) unexpected error: %v", tc.args, err)
+			}
+			var out, errOut strings.Builder
+			opts := NewOpts()
+			opts.RootDir = wsDir
+			opts.OutWriter = &out
+			opts.ErrWriter = &errOut
+			if got := Buildozer(opts, tc.args); got != 2 {
+				t.Errorf("Buildozer(%q) = %d, want 2; stderr: %s", tc.args, got, errOut.String())
+			}
+			if !strings.Contains(errOut.String(), tc.wantErr) {
+				t.Errorf("stderr = %q, want substring %q", errOut.String(), tc.wantErr)
+			}
+		})
+	}
+	for _, tc := range []struct {
+		name    string
+		args    []string
+		wantErr string
+	}{
+		{name: "too_few_args", args: []string{"add deps", "//:a"}, wantErr: "Too few arguments for command 'add'"},
+		{name: "set_kind_without_value", args: []string{"set kind", "//:a"}, wantErr: `missing value for attribute "kind"`},
+		{name: "set_raw_expr_without_value", args: []string{"set srcs:expr", "//:a"}, wantErr: `missing value for attribute "srcs"`},
+		{name: "use_repo_add_without_name", args: []string{"use_repo_add dev @repo//ext.bzl", "//MODULE.bazel:all"}, wantErr: "use_repo_add: missing extension name"},
+	} {
+		t.Run("buildozer_"+tc.name, func(t *testing.T) {
+			var out, errOut strings.Builder
+			opts := NewOpts()
+			opts.RootDir = wsDir
+			opts.OutWriter = &out
+			opts.ErrWriter = &errOut
+			if got := Buildozer(opts, tc.args); got != 1 {
+				t.Errorf("Buildozer(%q) = %d, want 1; stderr: %s", tc.args, got, errOut.String())
+			}
+			if !strings.Contains(errOut.String(), tc.wantErr) {
+				t.Errorf("stderr = %q, want substring %q", errOut.String(), tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestBuildozerMarshalErrors(t *testing.T) {
+	wsDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(wsDir, "WORKSPACE"), nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(wsDir, "BUILD"), []byte("foo(name = \"bad\", desc = \"\\377\")\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("proto_invalid_utf8", func(t *testing.T) {
+		var out, errOut strings.Builder
+		opts := NewOpts()
+		opts.RootDir = wsDir
+		opts.IsPrintingProto = true
+		opts.OutWriter = &out
+		opts.ErrWriter = &errOut
+		if got := Buildozer(opts, []string{"print desc", "//:bad"}); got != 2 {
+			t.Errorf("Buildozer() = %d, want 2; stderr: %s", got, errOut.String())
+		}
+		if out.Len() != 0 {
+			t.Errorf("stdout = %q, want empty", out.String())
+		}
+		if !strings.Contains(errOut.String(), "marshaling error:") {
+			t.Errorf("stderr = %q, want substring %q", errOut.String(), "marshaling error:")
+		}
+	})
+
+	t.Run("json_write_error", func(t *testing.T) {
+		var errOut strings.Builder
+		opts := NewOpts()
+		opts.RootDir = wsDir
+		opts.IsPrintingJSON = true
+		opts.OutWriter = failingWriter{}
+		opts.ErrWriter = &errOut
+		if got := Buildozer(opts, []string{"print name", "//:bad"}); got != 2 {
+			t.Errorf("Buildozer() = %d, want 2; stderr: %s", got, errOut.String())
+		}
+		if !strings.Contains(errOut.String(), "json marshaling error:") {
+			t.Errorf("stderr = %q, want substring %q", errOut.String(), "json marshaling error:")
+		}
+	})
+}
+
+func TestTargetExpressionToBuildFilesUnresolvedCWD(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("cannot remove current working directory on Windows")
+	}
+	dead := filepath.Join(t.TempDir(), "gone")
+	if err := os.Mkdir(dead, 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dead)
+	if err := os.Remove(dead); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := targetExpressionToBuildFiles("", ":a", false); err == nil || !strings.Contains(err.Error(), "cannot make path absolute") {
+		t.Errorf("targetExpressionToBuildFiles() err = %v, want error containing %q", err, "cannot make path absolute")
 	}
 }
