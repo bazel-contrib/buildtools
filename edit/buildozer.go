@@ -24,7 +24,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"os"
 	"path"
 	"path/filepath"
@@ -1088,22 +1087,52 @@ type command struct {
 	tokens []string
 }
 
-// checkCommandUsage checks the number of argument of a command.
-// It prints an error and usage when it is not valid.
-func checkCommandUsage(opts *Options, name string, cmd CommandInfo, count int) {
-	if count >= cmd.MinArg && (cmd.MaxArg == -1 || count <= cmd.MaxArg) {
-		return
-	}
+type argCountError struct {
+	cmdName  string
+	tooFew   bool
+	expected int
+}
 
-	if count < cmd.MinArg {
-		fmt.Fprintf(opts.ErrWriter, "Too few arguments for command '%s', expected at least %d.\n",
-			name, cmd.MinArg)
-	} else {
-		fmt.Fprintf(opts.ErrWriter, "Too many arguments for command '%s', expected at most %d.\n",
-			name, cmd.MaxArg)
+func (e argCountError) Error() string {
+	if e.tooFew {
+		return fmt.Sprintf("Too few arguments for command '%s', expected at least %d.", e.cmdName, e.expected)
 	}
-	Usage()
-	os.Exit(1)
+	return fmt.Sprintf("Too many arguments for command '%s', expected at most %d.", e.cmdName, e.expected)
+}
+
+// validateCommandUsage checks the argument count and shape for a command.
+func validateCommandUsage(name string, cmd CommandInfo, args []string) error {
+	count := len(args)
+	if count < cmd.MinArg {
+		return argCountError{cmdName: name, tooFew: true, expected: cmd.MinArg}
+	}
+	if cmd.MaxArg != -1 && count > cmd.MaxArg {
+		return argCountError{cmdName: name, tooFew: false, expected: cmd.MaxArg}
+	}
+	return validateCommandArgs(name, args)
+}
+
+// validateCommandArgs checks command-specific argument shapes that an
+// argument count alone cannot express.
+func validateCommandArgs(name string, args []string) error {
+	switch name {
+	case "set", "set_if_absent":
+		if len(args) == 0 {
+			return nil
+		}
+		attr, attrType, err := parseAttr(args[0])
+		if err == nil && len(args[1:]) == 0 && ((name == "set" && attr == "kind") || attrType == rawAttr) {
+			return fmt.Errorf("missing value for attribute %q", attr)
+		}
+	case "use_repo_add", "use_repo_remove":
+		if len(args) > 1 && args[0] == "dev" && isExtensionLabel(args[1]) {
+			args = args[1:]
+		}
+		if len(args) > 0 && isExtensionLabel(args[0]) && len(args) < 2 {
+			return fmt.Errorf("%s: missing extension name after %q", name, args[0])
+		}
+	}
+	return nil
 }
 
 // Match text that only contains spaces or line breaks if they're escaped with '\'.
@@ -1153,6 +1182,19 @@ func removeEscapes(values []string, sep byte) []string {
 	return values
 }
 
+// usageError indicates a command had invalid usage (argument count or shape).
+type usageError struct {
+	err error
+}
+
+func (e usageError) Error() string {
+	return e.err.Error()
+}
+
+func (e usageError) Unwrap() error {
+	return e.err
+}
+
 // parseCommands parses commands and targets they should be applied on from
 // a list of arguments.
 // Each argument can be either:
@@ -1160,7 +1202,9 @@ func removeEscapes(values []string, sep byte) []string {
 //     whitespace
 //   - a target all commands that are parsed during one call to parseCommands
 //     should be applied on
-func parseCommands(opts *Options, args []string) (commands []command, targets []string, err error) {
+//
+// Returns a usageError if a command's arguments fail usage validation.
+func parseCommands(args []string) (commands []command, targets []string, err error) {
 	for _, arg := range args {
 		commandTokens := SplitOnSpaces(arg)
 		if len(commandTokens) == 0 {
@@ -1169,7 +1213,9 @@ func parseCommands(opts *Options, args []string) (commands []command, targets []
 
 		cmd, found := AllCommands[commandTokens[0]]
 		if found {
-			checkCommandUsage(opts, commandTokens[0], cmd, len(commandTokens)-1)
+			if err := validateCommandUsage(commandTokens[0], cmd, commandTokens[1:]); err != nil {
+				return nil, nil, usageError{err}
+			}
 			commands = append(commands, command{commandTokens})
 		} else {
 			targets = append(targets, arg)
@@ -1427,26 +1473,25 @@ var EditFile = func(fi os.FileInfo, name string) error {
 
 // Given a target, whose package may contain a trailing "/...", returns all
 // existing BUILD file paths which match the package.
-func targetExpressionToBuildFiles(rootDir string, target string, respectBazelignore bool) []string {
+func targetExpressionToBuildFiles(rootDir string, target string, respectBazelignore bool) ([]string, error) {
 	file, _, _, _ := InterpretLabelForWorkspaceLocation(rootDir, target)
 	if rootDir == "" {
 		var err error
 		if file, err = filepath.Abs(file); err != nil {
-			fmt.Printf("Cannot make path absolute: %s\n", err.Error())
-			os.Exit(1)
+			return nil, fmt.Errorf("cannot make path absolute: %w", err)
 		}
 	}
 
 	suffix := filepath.Join("", "...", "BUILD") // /.../BUILD
 	if !strings.HasSuffix(file, suffix) {
-		return []string{file}
+		return []string{file}, nil
 	}
 
 	var ignoredPrefixes []string
 	if respectBazelignore {
 		ignoredPrefixes = getIgnoredPrefixes(rootDir)
 	}
-	return findBuildFiles(strings.TrimSuffix(file, suffix), ignoredPrefixes)
+	return findBuildFiles(strings.TrimSuffix(file, suffix), ignoredPrefixes), nil
 }
 
 // findBuildFiles returns at most one build file per directory recursively under rootDir,
@@ -1554,7 +1599,7 @@ func shouldIgnorePath(path string, rootDir string, ignoredPrefixes []string) boo
 // appendCommands adds the given commands to be applied to each of the given targets
 // via the commandMap.
 func appendCommands(opts *Options, commandMap map[string][]commandsForTarget, args []string) error {
-	commands, targets, err := parseCommands(opts, args)
+	commands, targets, err := parseCommands(args)
 	if err != nil {
 		return err
 	}
@@ -1570,7 +1615,11 @@ func appendCommands(opts *Options, commandMap map[string][]commandsForTarget, ar
 		if label := labels.Parse(target); label.Package == stdinPackageName {
 			buildFiles = []string{stdinPackageName}
 		} else {
-			buildFiles = targetExpressionToBuildFiles(opts.RootDir, target, opts.RespectBazelignore)
+			var err error
+			buildFiles, err = targetExpressionToBuildFiles(opts.RootDir, target, opts.RespectBazelignore)
+			if err != nil {
+				return err
+			}
 		}
 
 		for _, file := range buildFiles {
@@ -1657,6 +1706,19 @@ func printRecord(writer io.Writer, record *apipb.Output_Record) {
 	fmt.Fprint(writer, strings.Join(line, " ")+"\n")
 }
 
+// handleParseError prints err to opts.ErrWriter (after printing CLI usage if
+// err is a usageError) and returns exit code 1.
+func handleParseError(opts *Options, err error) int {
+	var ue usageError
+	if errors.As(err, &ue) {
+		fmt.Fprintln(opts.ErrWriter, ue.err)
+		Usage()
+		return 1
+	}
+	fmt.Fprintf(opts.ErrWriter, "error: %s\n", err)
+	return 1
+}
+
 // Buildozer loops over all arguments on the command line fixing BUILD files.
 func Buildozer(opts *Options, args []string) int {
 	file.DisableSymlinkSafety = opts.DisableSymlinkSafety
@@ -1669,16 +1731,14 @@ func Buildozer(opts *Options, args []string) int {
 	commandsByFile := make(map[string][]commandsForTarget)
 	if len(opts.CommandsFiles) > 0 {
 		if err := appendCommandsFromFiles(opts, commandsByFile, args); err != nil {
-			fmt.Fprintf(opts.ErrWriter, "error: %s\n", err)
-			return 1
+			return handleParseError(opts, err)
 		}
 	} else {
 		if len(args) == 0 {
 			Usage()
 		}
 		if err := appendCommands(opts, commandsByFile, args); err != nil {
-			fmt.Fprintf(opts.ErrWriter, "error: %s\n", err)
-			return 1
+			return handleParseError(opts, err)
 		}
 	}
 
@@ -1729,13 +1789,15 @@ func Buildozer(opts *Options, args []string) int {
 	if opts.IsPrintingProto {
 		data, err := proto.Marshal(&apipb.Output{Records: records})
 		if err != nil {
-			log.Fatal("marshaling error: ", err)
+			fmt.Fprintf(opts.ErrWriter, "marshaling error: %v\n", err)
+			return 2
 		}
 		fmt.Fprintf(opts.OutWriter, "%s", data)
 	} else if opts.IsPrintingJSON {
 		marshaler := jsonpb.Marshaler{}
 		if err := marshaler.Marshal(opts.OutWriter, &apipb.Output{Records: records}); err != nil {
-			log.Fatal("json marshaling error: ", err)
+			fmt.Fprintf(opts.ErrWriter, "json marshaling error: %v\n", err)
+			return 2
 		}
 		fmt.Fprintln(opts.OutWriter)
 	} else {
