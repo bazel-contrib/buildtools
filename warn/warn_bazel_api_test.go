@@ -43,6 +43,19 @@ attr.label_list(mandatory = True, cfg = "exec")`,
 		scopeBzl)
 }
 
+func TestAttrDataConfigurationWarningNotLastArgument(t *testing.T) {
+	checkFindingsAndFix(t, "attr-cfg", `
+attr.label(cfg = "data", mandatory = True, doc = "foo")
+attr.label(mandatory = True, cfg = "data", doc = "foo")`, `
+attr.label(mandatory = True, doc = "foo")
+attr.label(mandatory = True, doc = "foo")`,
+		[]string{
+			`:1: cfg = "data" for attr definitions has no effect and should be removed.`,
+			`:2: cfg = "data" for attr definitions has no effect and should be removed.`,
+		},
+		scopeBzl)
+}
+
 func TestAttrHostConfigurationWarning(t *testing.T) {
 	checkFindingsAndFix(t, "attr-cfg", `
 rule(
