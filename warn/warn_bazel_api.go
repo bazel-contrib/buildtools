@@ -435,6 +435,7 @@ func attrConfigurationWarning(f *build.File) []*LinterFinding {
 		}
 
 		newCall := *call
+		newCall.List = append([]build.Expr{}, call.List...)
 		switch value.Value {
 		case "data":
 			newCall.List = append(newCall.List[:i], newCall.List[i+1:]...)
@@ -444,7 +445,6 @@ func attrConfigurationWarning(f *build.File) []*LinterFinding {
 
 		case "host":
 			{
-				newCall.List = append([]build.Expr{}, newCall.List...)
 				newParam := newCall.List[i].Copy().(*build.AssignExpr)
 				newRHS := newParam.RHS.Copy().(*build.StringExpr)
 				newRHS.Value = "exec"
