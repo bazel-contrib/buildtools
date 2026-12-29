@@ -27,6 +27,15 @@ import (
 	"github.com/bazel-contrib/buildtools/v10/edit"
 )
 
+const (
+	packageOnTopMsgWithLoads = "Package declaration should be at the top of the file, after the load() statements, " +
+		"but before any call to a rule or a macro. " +
+		"package_group() and licenses() may be called before package()."
+	packageOnTopMsgWithoutLoads = "Package declaration should be at the top of the file, " +
+		"before any call to a rule or a macro. " +
+		"package_group() and licenses() may be called before package()."
+)
+
 // packageOnTopWarning hoists package statements to the top after any comments / docstrings / load statements.
 // If applied together with loadOnTopWarning and/or outOfOrderLoadWarning, it should be applied after them.
 // This is currently guaranteed by sorting the warning categories names before applying them:
@@ -41,6 +50,7 @@ func packageOnTopWarning(f *build.File) []*LinterFinding {
 	misplacedPackages := make(map[int]*build.CallExpr)
 	firstStmtIndex := -1 // index of the first seen non-skippable statement
 	definedVars := make(map[string]bool)
+	hasLoad := false
 
 	for i := 0; i < len(f.Stmt); i++ {
 		stmt := f.Stmt[i]
@@ -55,6 +65,9 @@ func packageOnTopWarning(f *build.File) []*LinterFinding {
 		_, isString := stmt.(*build.StringExpr) // typically a docstring
 		_, isComment := stmt.(*build.CommentBlock)
 		_, isLoad := stmt.(*build.LoadStmt)
+		if isLoad {
+			hasLoad = true
+		}
 		_, isLicenses := edit.ExprToRule(stmt, "licenses")
 		_, isPackageGroup := edit.ExprToRule(stmt, "package_group")
 		if isString || isComment || isLoad || isLicenses || isPackageGroup || stmt == nil {
@@ -122,12 +135,16 @@ func packageOnTopWarning(f *build.File) []*LinterFinding {
 		replacements = append(replacements, LinterReplacement{&f.Stmt[i], newOrder[i]})
 	}
 
+	var msg string
+	if hasLoad {
+		msg = packageOnTopMsgWithLoads
+	} else {
+		msg = packageOnTopMsgWithoutLoads
+	}
+
 	var findings []*LinterFinding
-	for _, load := range misplacedPackages {
-		findings = append(findings, makeLinterFinding(load,
-			"Package declaration should be at the top of the file, after the load() statements, "+
-				"but before any call to a rule or a macro. "+
-				"package_group() and licenses() may be called before package().", replacements...))
+	for _, pkg := range misplacedPackages {
+		findings = append(findings, makeLinterFinding(pkg, msg, replacements...))
 	}
 
 	return findings
