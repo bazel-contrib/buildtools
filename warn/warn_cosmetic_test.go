@@ -27,7 +27,7 @@ package()`,
 		`
 package()
 my_macro(name = "foo")`,
-		[]string{":2: Package declaration should be at the top of the file, after the load() statements, but before any call to a rule or a macro. package_group() and licenses() may be called before package()."},
+		[]string{":2: Package declaration should be at the top of the file, before any call to a rule or a macro. package_group() and licenses() may be called before package()."},
 		scopeDefault|scopeBzl|scopeBuild)
 
 	checkFindingsAndFix(t,
@@ -156,7 +156,7 @@ package(default_visibility = ["//visibility:public"])
 some_target(name = "foo")
 
 some_list = []`,
-		[]string{":7: Package declaration should be at the top of the file, after the load() statements, but before any call to a rule or a macro. package_group() and licenses() may be called before package()."},
+		[]string{":7: Package declaration should be at the top of the file, before any call to a rule or a macro. package_group() and licenses() may be called before package()."},
 		scopeDefault|scopeBzl|scopeBuild)
 }
 
