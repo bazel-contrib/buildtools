@@ -19,8 +19,39 @@ package file
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
+
+func TestWriteFileSafeIgnoresDisableSymlinkSafety(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Symlink safety checks are only supported on Linux")
+	}
+	root := t.TempDir()
+	outside := t.TempDir()
+	outsideFile := filepath.Join(outside, "BUILD")
+	if err := os.WriteFile(filepath.Join(root, "WORKSPACE"), nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(outsideFile, []byte("old"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	symlinkFile := filepath.Join(root, "BUILD")
+	if err := os.Symlink(outsideFile, symlinkFile); err != nil {
+		t.Fatal(err)
+	}
+
+	prev := DisableSymlinkSafety
+	DisableSymlinkSafety = true
+	t.Cleanup(func() { DisableSymlinkSafety = prev })
+
+	if err := WriteFileSafe(symlinkFile, []byte("new")); err == nil {
+		t.Fatal("WriteFileSafe through symlink outside root succeeded despite symlink safety")
+	}
+	if got, err := os.ReadFile(outsideFile); err != nil || string(got) != "old" {
+		t.Fatalf("outside file modified: got %q, %v", got, err)
+	}
+}
 
 func TestWriteFileBeneath(t *testing.T) {
 	root := t.TempDir()

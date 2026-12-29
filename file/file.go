@@ -62,9 +62,23 @@ func writeFile(name string, data []byte) error {
 	return WriteFileMode(name, data, 0644)
 }
 
-// writeFile is like os.WriteFile.
+// WriteFileSafe writes data to name with mode 0644 while enforcing symlink
+// safety checks regardless of DisableSymlinkSafety. Symlink safety is enforced
+// only on Linux; on other platforms the write uses os.WriteFile and follows
+// symlinks.
+func WriteFileSafe(name string, data []byte) error {
+	return writeFileModeWithSafety(name, data, 0644, false)
+}
+
+// writeFileMode is like os.WriteFile with a mode, honoring DisableSymlinkSafety.
 func writeFileMode(name string, data []byte, mode os.FileMode) error {
-	if DisableSymlinkSafety || runtime.GOOS != "linux" {
+	return writeFileModeWithSafety(name, data, mode, DisableSymlinkSafety)
+}
+
+func writeFileModeWithSafety(name string, data []byte, mode os.FileMode, disableSymlinkSafety bool) error {
+	// The Linux-only check is a holdover from the previous safeopen implementation
+	// and can be removed later since writeFileBeneath now uses os.OpenRoot.
+	if disableSymlinkSafety || runtime.GOOS != "linux" {
 		return os.WriteFile(name, data, mode)
 	}
 	// If we are in a workspace, we allow writes to any symlinked file within the workspace.
