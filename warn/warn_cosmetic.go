@@ -27,6 +27,15 @@ import (
 	"github.com/bazel-contrib/buildtools/v10/edit"
 )
 
+const (
+	packageOnTopMsgWithLoads = "Package declaration should be at the top of the file, after the load() statements, " +
+		"but before any call to a rule or a macro. " +
+		"package_group() and licenses() may be called before package()."
+	packageOnTopMsgWithoutLoads = "Package declaration should be at the top of the file, " +
+		"before any call to a rule or a macro. " +
+		"package_group() and licenses() may be called before package()."
+)
+
 // packageOnTopWarning hoists package statements to the top after any comments / docstrings / load statements.
 // If applied together with loadOnTopWarning and/or outOfOrderLoadWarning, it should be applied after them.
 // This is currently guaranteed by sorting the warning categories names before applying them:
@@ -126,13 +135,11 @@ func packageOnTopWarning(f *build.File) []*LinterFinding {
 		replacements = append(replacements, LinterReplacement{&f.Stmt[i], newOrder[i]})
 	}
 
-	msg := "Package declaration should be at the top of the file, " +
-		"before any call to a rule or a macro. " +
-		"package_group() and licenses() may be called before package()."
+	var msg string
 	if hasLoad {
-		msg = "Package declaration should be at the top of the file, after the load() statements, " +
-			"but before any call to a rule or a macro. " +
-			"package_group() and licenses() may be called before package()."
+		msg = packageOnTopMsgWithLoads
+	} else {
+		msg = packageOnTopMsgWithoutLoads
 	}
 
 	var findings []*LinterFinding
