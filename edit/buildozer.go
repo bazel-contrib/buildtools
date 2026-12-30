@@ -29,8 +29,10 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	apipb "github.com/bazel-contrib/buildtools/v10/api_proto"
 	"github.com/bazel-contrib/buildtools/v10/build"
@@ -1135,6 +1137,16 @@ func validateCommandArgs(name string, args []string) error {
 	return nil
 }
 
+// validateCommand reports whether cmd names a known command with a valid
+// argument count and shape, without executing it.
+func validateCommand(cmd Command) error {
+	info, found := AllCommands[cmd.Command]
+	if !found {
+		return fmt.Errorf("unknown command %q", cmd.Command)
+	}
+	return validateCommandUsage(cmd.Command, info, cmd.Args)
+}
+
 // Match text that only contains spaces or line breaks if they're escaped with '\'.
 var spaceRegex = regexp.MustCompile(`(\\ |\\\n|[^ \n])+`)
 
@@ -1303,7 +1315,7 @@ func RegisterBuildifier(b Buildifier) {
 
 // rewrite parses the BUILD file for the given file, transforms the AST,
 // and write the changes back in the file (or on stdout).
-func rewrite(opts *Options, commandsForFile commandsForFile) *rewriteResult {
+func rewrite(opts *Options, commandsForFile commandsForFile, writeFile func(string, []byte) error) *rewriteResult {
 	name := commandsForFile.file
 	var data []byte
 	var err error
@@ -1406,7 +1418,10 @@ func rewrite(opts *Options, commandsForFile commandsForFile) *rewriteResult {
 		return &rewriteResult{file: name, errs: []error{err}, records: records}
 	}
 
-	if err := file.WriteFile(name, ndata); err != nil {
+	if writeFile == nil {
+		writeFile = file.WriteFile
+	}
+	if err := writeFile(name, ndata); err != nil {
 		return &rewriteResult{file: name, errs: []error{err}, records: records}
 	}
 
@@ -1603,6 +1618,10 @@ func appendCommands(opts *Options, commandMap map[string][]commandsForTarget, ar
 	if err != nil {
 		return err
 	}
+	return appendCommandsForTargets(opts, commandMap, commands, targets)
+}
+
+func appendCommandsForTargets(opts *Options, commandMap map[string][]commandsForTarget, commands []command, targets []string) error {
 	for _, target := range targets {
 		for _, buildFileName := range BuildFileNames {
 			if strings.HasSuffix(target, filepath.FromSlash("/"+buildFileName)) {
@@ -1623,7 +1642,14 @@ func appendCommands(opts *Options, commandMap map[string][]commandsForTarget, ar
 		}
 
 		for _, file := range buildFiles {
-			commandMap[file] = append(commandMap[file], commandsForTarget{target, commands})
+			// Clone cmd.tokens per file because handlers such as splitLoadArgs and
+			// removeEscapes mutate env.Args in place while worker goroutines process
+			// files concurrently.
+			cloned := make([]command, len(commands))
+			for i, cmd := range commands {
+				cloned[i] = command{slices.Clone(cmd.tokens)}
+			}
+			commandMap[file] = append(commandMap[file], commandsForTarget{target, cloned})
 		}
 	}
 	return nil
@@ -1646,7 +1672,66 @@ func appendCommandsFromFiles(opts *Options, commandsByFile map[string][]commands
 	return nil
 }
 
-func appendCommandsFromReader(opts *Options, reader io.Reader, commandsByFile map[string][]commandsForTarget, labels []string) error {
+// ParseBuildozerCommands parses raw CLI args or opts.CommandsFiles into a slice
+// of BuildozerCommand without executing them. Invalid commands return an error
+// instead of calling Usage() and os.Exit(1).
+func ParseBuildozerCommands(opts *Options, args []string) ([]BuildozerCommand, error) {
+	var batch []BuildozerCommand
+	emit := func(rawArgs []string) error {
+		commands, targets, err := parseCommands(rawArgs)
+		if err != nil {
+			return err
+		}
+		if len(commands) == 0 {
+			return fmt.Errorf("no valid buildozer command in %q", rawArgs)
+		}
+		if len(targets) == 0 {
+			return fmt.Errorf("no target in %q", rawArgs)
+		}
+		cmds := make([]Command, len(commands))
+		for i, c := range commands {
+			cmds[i] = Command{
+				Command: c.tokens[0],
+				Args:    c.tokens[1:],
+			}
+		}
+		batch = append(batch, BuildozerCommand{
+			Commands: cmds,
+			Targets:  targets,
+		})
+		return nil
+	}
+
+	if opts != nil && len(opts.CommandsFiles) > 0 {
+		for _, fileName := range opts.CommandsFiles {
+			if err := readCommandFile(fileName, args, emit); err != nil {
+				return nil, err
+			}
+		}
+		return batch, nil
+	}
+	if err := emit(args); err != nil {
+		return nil, err
+	}
+	return batch, nil
+}
+
+func readCommandFile(fileName string, labels []string, emit func([]string) error) error {
+	var reader io.Reader
+	if fileName == stdinPackageName {
+		reader = os.Stdin
+	} else {
+		f, err := os.Open(fileName)
+		if err != nil {
+			return fmt.Errorf("error while opening commands file %q: %w", fileName, err)
+		}
+		defer f.Close()
+		reader = f
+	}
+	return parseCommandsFromReader(reader, labels, emit)
+}
+
+func parseCommandsFromReader(reader io.Reader, labels []string, emit func([]string) error) error {
 	r := bufio.NewReader(reader)
 	atEOF := false
 	for !atEOF {
@@ -1665,17 +1750,19 @@ func appendCommandsFromReader(opts *Options, reader io.Reader, commandsByFile ma
 		args := splitOnNonEscaped(line, '|', -1)
 		args = removeEscapes(args, '|')
 		if len(args) > 1 && args[1] == "*" {
-			cmd := append([]string{args[0]}, labels...)
-			if err := appendCommands(opts, commandsByFile, cmd); err != nil {
-				return err
-			}
-		} else {
-			if err := appendCommands(opts, commandsByFile, args); err != nil {
-				return err
-			}
+			args = append([]string{args[0]}, labels...)
+		}
+		if err := emit(args); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+func appendCommandsFromReader(opts *Options, reader io.Reader, commandsByFile map[string][]commandsForTarget, labels []string) error {
+	return parseCommandsFromReader(reader, labels, func(args []string) error {
+		return appendCommands(opts, commandsByFile, args)
+	})
 }
 
 func printRecord(writer io.Writer, record *apipb.Output_Record) {
@@ -1706,6 +1793,15 @@ func printRecord(writer io.Writer, record *apipb.Output_Record) {
 	fmt.Fprint(writer, strings.Join(line, " ")+"\n")
 }
 
+func initBuildozerOpts(opts *Options) {
+	if opts.OutWriter == nil {
+		opts.OutWriter = os.Stdout
+	}
+	if opts.ErrWriter == nil {
+		opts.ErrWriter = os.Stderr
+	}
+}
+
 // handleParseError prints err to opts.ErrWriter (after printing CLI usage if
 // err is a usageError) and returns exit code 1.
 func handleParseError(opts *Options, err error) int {
@@ -1720,14 +1816,17 @@ func handleParseError(opts *Options, err error) int {
 }
 
 // Buildozer loops over all arguments on the command line fixing BUILD files.
+//
+// It intentionally does not delegate to ParseBuildozerCommands + BuildozerBatch
+// to preserve CLI behavior: Buildozer uses file.OpenReadFile for command files
+// and passes inputs with no known command to appendCommandsForTargets (exiting
+// 2 on missing BUILD files) rather than failing early as ParseBuildozerCommands
+// does.
 func Buildozer(opts *Options, args []string) int {
 	file.DisableSymlinkSafety = opts.DisableSymlinkSafety
-	if opts.OutWriter == nil {
-		opts.OutWriter = os.Stdout
-	}
-	if opts.ErrWriter == nil {
-		opts.ErrWriter = os.Stderr
-	}
+	runOpts := *opts
+	initBuildozerOpts(&runOpts)
+	opts = &runOpts
 	commandsByFile := make(map[string][]commandsForTarget)
 	if len(opts.CommandsFiles) > 0 {
 		if err := appendCommandsFromFiles(opts, commandsByFile, args); err != nil {
@@ -1741,6 +1840,94 @@ func Buildozer(opts *Options, args []string) int {
 			return handleParseError(opts, err)
 		}
 	}
+	return runBuildozerCommands(opts, commandsByFile, file.WriteFile)
+}
+
+// Command represents a single command name and its pre-tokenized arguments.
+type Command struct {
+	Command string
+	Args    []string
+}
+
+// BuildozerCommand represents one or more commands sharing a set of target labels.
+type BuildozerCommand struct {
+	Commands []Command
+	Targets  []string
+}
+
+// BuildozerBatch executes a batch of pre-tokenized commands in memory without
+// mutating global file.DisableSymlinkSafety; setting opts.DisableSymlinkSafety
+// is rejected with exit code 1. If opts is nil, NewOpts() is used.
+func BuildozerBatch(opts *Options, batch []BuildozerCommand) int {
+	if opts == nil {
+		opts = NewOpts()
+	}
+	runOpts := *opts
+	initBuildozerOpts(&runOpts)
+	if runOpts.NumIO < 1 {
+		fmt.Fprintf(runOpts.ErrWriter, "NumIO must be at least 1; got %d (are you using `NewOpts`?)\n", runOpts.NumIO)
+		return 1
+	}
+	if len(runOpts.CommandsFiles) > 0 {
+		fmt.Fprintf(runOpts.ErrWriter, "error: CommandsFiles cannot be set with BuildozerBatch\n")
+		return 1
+	}
+	if runOpts.DisableSymlinkSafety {
+		fmt.Fprintf(runOpts.ErrWriter, "error: DisableSymlinkSafety cannot be set with BuildozerBatch\n")
+		return 1
+	}
+	opts = &runOpts
+	validated := make([][]command, len(batch))
+	for i, entry := range batch {
+		if len(entry.Commands) == 0 {
+			fmt.Fprintf(opts.ErrWriter, "error: entry must specify at least one command\n")
+			return 1
+		}
+		if len(entry.Targets) == 0 {
+			fmt.Fprintf(opts.ErrWriter, "error: command must specify at least one target\n")
+			return 1
+		}
+		for _, t := range entry.Targets {
+			if strings.TrimSpace(t) == "" {
+				fmt.Fprintf(opts.ErrWriter, "error: empty target label\n")
+				return 1
+			}
+		}
+		cmds := make([]command, 0, len(entry.Commands))
+		for _, c := range entry.Commands {
+			if err := validateCommand(c); err != nil {
+				fmt.Fprintf(opts.ErrWriter, "error: %v\n", err)
+				return 1
+			}
+			tokens := make([]string, 0, 1+len(c.Args))
+			tokens = append(tokens, c.Command)
+			tokens = append(tokens, c.Args...)
+			cmds = append(cmds, command{tokens})
+		}
+		validated[i] = cmds
+	}
+	commandsByFile := make(map[string][]commandsForTarget)
+	for i, entry := range batch {
+		if err := appendCommandsForTargets(opts, commandsByFile, validated[i], entry.Targets); err != nil {
+			fmt.Fprintf(opts.ErrWriter, "error: %s\n", err)
+			return 2
+		}
+	}
+	return runBuildozerCommands(opts, commandsByFile, file.WriteFileSafe)
+}
+
+type syncWriter struct {
+	mu *sync.Mutex
+	w  io.Writer
+}
+
+func (s *syncWriter) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.w.Write(p)
+}
+
+func runBuildozerCommands(opts *Options, commandsByFile map[string][]commandsForTarget, writeFile func(string, []byte) error) int {
 
 	numFiles := len(commandsByFile)
 	if opts.Parallelism > 0 {
@@ -1753,10 +1940,22 @@ func Buildozer(opts *Options, args []string) int {
 		fmt.Fprintf(opts.ErrWriter, "NumIO must be at least 1; got %d (are you using `NewOpts`?)\n", opts.NumIO)
 		return 1
 	}
+	// Wrap writers with a shared mutex so worker goroutines never race on
+	// non-thread-safe OutWriter/ErrWriter implementations (even when both
+	// point to the same underlying buffer).
+	var writerMu sync.Mutex
+	syncOpts := *opts
+	if syncOpts.OutWriter != nil {
+		syncOpts.OutWriter = &syncWriter{mu: &writerMu, w: syncOpts.OutWriter}
+	}
+	if syncOpts.ErrWriter != nil {
+		syncOpts.ErrWriter = &syncWriter{mu: &writerMu, w: syncOpts.ErrWriter}
+	}
+	opts = &syncOpts
 	for i := 0; i < opts.NumIO; i++ {
 		go func(results chan *rewriteResult, data chan commandsForFile) {
 			for commandsForFile := range data {
-				results <- rewrite(opts, commandsForFile)
+				results <- rewrite(opts, commandsForFile, writeFile)
 			}
 		}(results, data)
 	}

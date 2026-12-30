@@ -17,6 +17,7 @@ limitations under the License.
 package edit
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -24,6 +25,7 @@ import (
 	"reflect"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/bazel-contrib/buildtools/v10/build"
@@ -1930,4 +1932,748 @@ func TestTargetExpressionToBuildFilesUnresolvedCWD(t *testing.T) {
 	if _, err := targetExpressionToBuildFiles("", ":a", false); err == nil || !strings.Contains(err.Error(), "cannot make path absolute") {
 		t.Errorf("targetExpressionToBuildFiles() err = %v, want error containing %q", err, "cannot make path absolute")
 	}
+}
+
+func TestBuildozerBatch(t *testing.T) {
+	setupWorkspace := func(t *testing.T, files map[string]string) string {
+		t.Helper()
+		wsDir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(wsDir, "WORKSPACE"), nil, 0644); err != nil {
+			t.Fatalf("os.WriteFile(WORKSPACE) failed: %v", err)
+		}
+		for relPath, content := range files {
+			fullPath := filepath.Join(wsDir, relPath)
+			if err := os.MkdirAll(filepath.Dir(fullPath), 0755); err != nil {
+				t.Fatalf("os.MkdirAll(%q) failed: %v", filepath.Dir(fullPath), err)
+			}
+			if err := os.WriteFile(fullPath, []byte(content), 0644); err != nil {
+				t.Fatalf("os.WriteFile(%q) failed: %v", relPath, err)
+			}
+		}
+		return wsDir
+	}
+
+	t.Run("multiple_commands_and_targets", func(t *testing.T) {
+		wsDir := setupWorkspace(t, map[string]string{
+			"BUILD":     "foo(name = \"a\", deps = [\":x\"])\n",
+			"sub/BUILD": "foo(name = \"b\", deps = [\":y\"])\n",
+		})
+		var out, errOut strings.Builder
+		opts := NewOpts()
+		opts.RootDir = wsDir
+		opts.OutWriter = &out
+		opts.ErrWriter = &errOut
+
+		batch := []BuildozerCommand{
+			{
+				Commands: []Command{{Command: "add", Args: []string{"deps", "//common:lib"}}},
+				Targets:  []string{"//:a", "//sub:b"},
+			},
+			{
+				Commands: []Command{{Command: "set", Args: []string{"deprecation", "a | b\nc"}}},
+				Targets:  []string{"//:a"},
+			},
+		}
+		if got := BuildozerBatch(opts, batch); got != 0 {
+			t.Fatalf("BuildozerBatch() = %d, want 0; stderr: %s", got, errOut.String())
+		}
+
+		gotRoot, err := os.ReadFile(filepath.Join(wsDir, "BUILD"))
+		if err != nil {
+			t.Fatalf("os.ReadFile(BUILD) failed: %v", err)
+		}
+		wantRoot := "foo(\n    name = \"a\",\n    deprecation = \"a | b\\nc\",\n    deps = [\n        \":x\",\n        \"//common:lib\",\n    ],\n)\n"
+		if diff := cmp.Diff(wantRoot, string(gotRoot)); diff != "" {
+			t.Errorf("BUILD diff (-want +got):\n%s", diff)
+		}
+
+		gotSub, err := os.ReadFile(filepath.Join(wsDir, "sub/BUILD"))
+		if err != nil {
+			t.Fatalf("os.ReadFile(sub/BUILD) failed: %v", err)
+		}
+		wantSub := "foo(\n    name = \"b\",\n    deps = [\n        \":y\",\n        \"//common:lib\",\n    ],\n)\n"
+		if diff := cmp.Diff(wantSub, string(gotSub)); diff != "" {
+			t.Errorf("sub/BUILD diff (-want +got):\n%s", diff)
+		}
+	})
+
+	t.Run("rename_and_modify_same_target", func(t *testing.T) {
+		wsDir := setupWorkspace(t, map[string]string{
+			"BUILD": "foo(\n    name = \"a\",\n    deps = [\":x\"],\n)\n",
+		})
+		var out, errOut strings.Builder
+		opts := NewOpts()
+		opts.RootDir = wsDir
+		opts.OutWriter = &out
+		opts.ErrWriter = &errOut
+
+		batch, err := ParseBuildozerCommands(opts, []string{"set name renamed", "add deps :y", "//:a"})
+		if err != nil {
+			t.Fatalf("ParseBuildozerCommands() error: %v", err)
+		}
+		if got := BuildozerBatch(opts, batch); got != 0 {
+			t.Fatalf("BuildozerBatch() = %d, want 0; stderr: %s", got, errOut.String())
+		}
+		gotRoot, err := os.ReadFile(filepath.Join(wsDir, "BUILD"))
+		if err != nil {
+			t.Fatalf("os.ReadFile(BUILD) failed: %v", err)
+		}
+		wantRoot := "foo(\n    name = \"renamed\",\n    deps = [\n        \":x\",\n        \":y\",\n    ],\n)\n"
+		if diff := cmp.Diff(wantRoot, string(gotRoot)); diff != "" {
+			t.Errorf("BUILD diff (-want +got):\n%s", diff)
+		}
+	})
+
+	t.Run("no_changes_returns_3", func(t *testing.T) {
+		wsDir := setupWorkspace(t, map[string]string{
+			"BUILD": "foo(\n    name = \"a\",\n    deps = [\":x\"],\n)\n",
+		})
+		var out, errOut strings.Builder
+		opts := NewOpts()
+		opts.RootDir = wsDir
+		opts.OutWriter = &out
+		opts.ErrWriter = &errOut
+
+		batch := []BuildozerCommand{
+			{
+				Commands: []Command{{Command: "add", Args: []string{"deps", ":x"}}},
+				Targets:  []string{"//:a"},
+			},
+		}
+		if got := BuildozerBatch(opts, batch); got != 3 {
+			t.Fatalf("BuildozerBatch() = %d, want 3; stderr: %s", got, errOut.String())
+		}
+	})
+
+	t.Run("malformed_args_rejected_during_validation", func(t *testing.T) {
+		tests := []struct {
+			name    string
+			files   map[string]string
+			target  string
+			cmd     Command
+			wantErr string
+		}{
+			{
+				name:    "set_kind_without_value",
+				files:   map[string]string{"BUILD": "foo(name = \"a\")\n"},
+				target:  "//:a",
+				cmd:     Command{Command: "set", Args: []string{"kind"}},
+				wantErr: `missing value for attribute "kind"`,
+			},
+			{
+				name:    "set_raw_expr_without_value",
+				files:   map[string]string{"BUILD": "foo(name = \"a\")\n"},
+				target:  "//:a",
+				cmd:     Command{Command: "set", Args: []string{"srcs:expr"}},
+				wantErr: `missing value for attribute "srcs"`,
+			},
+			{
+				name:    "set_if_absent_raw_expr_without_value",
+				files:   map[string]string{"BUILD": "foo(name = \"a\")\n"},
+				target:  "//:a",
+				cmd:     Command{Command: "set_if_absent", Args: []string{"srcs:expr"}},
+				wantErr: `missing value for attribute "srcs"`,
+			},
+			{
+				name: "use_repo_add_dev_extension_without_name",
+				files: map[string]string{
+					"MODULE.bazel": "module(name = \"m\")\n",
+				},
+				target:  "//MODULE.bazel:all",
+				cmd:     Command{Command: "use_repo_add", Args: []string{"dev", "@repo//ext.bzl"}},
+				wantErr: `use_repo_add: missing extension name after "@repo//ext.bzl"`,
+			},
+		}
+		for _, tc := range tests {
+			t.Run(tc.name, func(t *testing.T) {
+				wsDir := setupWorkspace(t, tc.files)
+				var out, errOut strings.Builder
+				opts := NewOpts()
+				opts.RootDir = wsDir
+				opts.OutWriter = &out
+				opts.ErrWriter = &errOut
+				batch := []BuildozerCommand{{Commands: []Command{tc.cmd}, Targets: []string{tc.target}}}
+				if got := BuildozerBatch(opts, batch); got != 1 {
+					t.Errorf("BuildozerBatch() = %d, want 1 (usage error); stderr: %s", got, errOut.String())
+				}
+				if !strings.Contains(errOut.String(), tc.wantErr) {
+					t.Errorf("stderr = %q, want substring %q", errOut.String(), tc.wantErr)
+				}
+			})
+		}
+	})
+
+	t.Run("errors", func(t *testing.T) {
+		tests := []struct {
+			name    string
+			setup   func(*Options)
+			batch   []BuildozerCommand
+			wantErr string
+		}{
+			{
+				name: "commands_files_set",
+				setup: func(o *Options) {
+					o.CommandsFiles = []string{"cmds.txt"}
+				},
+				batch:   []BuildozerCommand{{Commands: []Command{{Command: "add", Args: []string{"deps", ":x"}}}, Targets: []string{"//:a"}}},
+				wantErr: "error: CommandsFiles cannot be set with BuildozerBatch\n",
+			},
+			{
+				name: "invalid_num_io",
+				setup: func(o *Options) {
+					o.NumIO = 0
+				},
+				batch:   []BuildozerCommand{{Commands: []Command{{Command: "add", Args: []string{"deps", ":x"}}}, Targets: []string{"//:a"}}},
+				wantErr: "NumIO must be at least 1; got 0 (are you using `NewOpts`?)\n",
+			},
+			{
+				name:    "no_commands",
+				batch:   []BuildozerCommand{{Targets: []string{"//:a"}}},
+				wantErr: "error: entry must specify at least one command\n",
+			},
+			{
+				name:    "no_targets",
+				batch:   []BuildozerCommand{{Commands: []Command{{Command: "add", Args: []string{"deps", ":x"}}}}},
+				wantErr: "error: command must specify at least one target\n",
+			},
+			{
+				name:    "blank_target",
+				batch:   []BuildozerCommand{{Commands: []Command{{Command: "add", Args: []string{"deps", ":x"}}}, Targets: []string{"//:a", "   "}}},
+				wantErr: "error: empty target label\n",
+			},
+			{
+				name:    "unknown_command",
+				batch:   []BuildozerCommand{{Commands: []Command{{Command: "nonexistent_cmd", Args: []string{}}}, Targets: []string{"//:a"}}},
+				wantErr: "error: unknown command \"nonexistent_cmd\"\n",
+			},
+			{
+				name:    "too_few_arguments",
+				batch:   []BuildozerCommand{{Commands: []Command{{Command: "add", Args: []string{"deps"}}}, Targets: []string{"//:a"}}},
+				wantErr: "error: Too few arguments for command 'add', expected at least 2.\n",
+			},
+			{
+				name:    "too_many_arguments",
+				batch:   []BuildozerCommand{{Commands: []Command{{Command: "delete", Args: []string{"extra"}}}, Targets: []string{"//:a"}}},
+				wantErr: "error: Too many arguments for command 'delete', expected at most 0.\n",
+			},
+		}
+		for _, tc := range tests {
+			t.Run(tc.name, func(t *testing.T) {
+				var out, errOut strings.Builder
+				opts := NewOpts()
+				opts.OutWriter = &out
+				opts.ErrWriter = &errOut
+				if tc.setup != nil {
+					tc.setup(opts)
+				}
+				if got := BuildozerBatch(opts, tc.batch); got != 1 {
+					t.Errorf("BuildozerBatch() = %d, want 1", got)
+				}
+				if got := errOut.String(); got != tc.wantErr {
+					t.Errorf("stderr = %q, want %q", got, tc.wantErr)
+				}
+			})
+		}
+	})
+
+	t.Run("execution_time_attr_errors_and_keep_going", func(t *testing.T) {
+		for _, tc := range []struct {
+			name    string
+			args    []string
+			cmd     Command
+			wantErr string
+		}{
+			{
+				name:    "set_unknown_attr_type",
+				args:    []string{"set deps:foo bar", "//:a"},
+				cmd:     Command{Command: "set", Args: []string{"deps:foo", "bar"}},
+				wantErr: `unknown attr type: "foo"`,
+			},
+			{
+				name:    "set_if_absent_unknown_attr_type",
+				args:    []string{"set_if_absent deps:foo bar", "//:a"},
+				cmd:     Command{Command: "set_if_absent", Args: []string{"deps:foo", "bar"}},
+				wantErr: `unknown attr type: "foo"`,
+			},
+			{
+				name:    "set_if_absent_kind",
+				args:    []string{"set_if_absent kind", "//:a"},
+				cmd:     Command{Command: "set_if_absent", Args: []string{"kind"}},
+				wantErr: "setting 'kind' is not allowed for set_if_absent",
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				if _, err := ParseBuildozerCommands(NewOpts(), tc.args); err != nil {
+					t.Fatalf("ParseBuildozerCommands(%q) unexpected error: %v", tc.args, err)
+				}
+				wsDir := setupWorkspace(t, map[string]string{
+					"BUILD": "foo(\n    name = \"a\",\n    deps = [\":x\"],\n)\n",
+				})
+				var out, errOut strings.Builder
+				opts := NewOpts()
+				opts.RootDir = wsDir
+				opts.KeepGoing = true
+				opts.OutWriter = &out
+				opts.ErrWriter = &errOut
+				batch := []BuildozerCommand{
+					{Commands: []Command{tc.cmd, {Command: "add", Args: []string{"deps", ":y"}}}, Targets: []string{"//:a"}},
+				}
+				if got := BuildozerBatch(opts, batch); got != 2 {
+					t.Errorf("BuildozerBatch() = %d, want 2; stderr: %s", got, errOut.String())
+				}
+				if !strings.Contains(errOut.String(), tc.wantErr) {
+					t.Errorf("stderr = %q, want substring %q", errOut.String(), tc.wantErr)
+				}
+				got, err := os.ReadFile(filepath.Join(wsDir, "BUILD"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !strings.Contains(string(got), `":y"`) {
+					t.Errorf("KeepGoing did not apply subsequent command:\n%s", string(got))
+				}
+
+				errOut.Reset()
+				if got := Buildozer(opts, tc.args); got != 2 {
+					t.Errorf("Buildozer(%q) = %d, want 2; stderr: %s", tc.args, got, errOut.String())
+				}
+				if !strings.Contains(errOut.String(), tc.wantErr) {
+					t.Errorf("Buildozer stderr = %q, want substring %q", errOut.String(), tc.wantErr)
+				}
+			})
+		}
+	})
+
+	t.Run("later_entry_validation_error_leaves_earlier_targets_untouched", func(t *testing.T) {
+		initial := "foo(\n    name = \"a\",\n    deps = [\":x\"],\n)\n"
+		wsDir := setupWorkspace(t, map[string]string{
+			"BUILD": initial,
+		})
+		var out, errOut strings.Builder
+		opts := NewOpts()
+		opts.RootDir = wsDir
+		opts.OutWriter = &out
+		opts.ErrWriter = &errOut
+
+		batch := []BuildozerCommand{
+			{
+				Commands: []Command{{Command: "add", Args: []string{"deps", "//common:lib"}}},
+				Targets:  []string{"//:a"},
+			},
+			{
+				Commands: []Command{{Command: "nonexistent_cmd"}},
+				Targets:  []string{"//:a"},
+			},
+		}
+		if got := BuildozerBatch(opts, batch); got != 1 {
+			t.Fatalf("BuildozerBatch() = %d, want 1; stderr: %s", got, errOut.String())
+		}
+		got, err := os.ReadFile(filepath.Join(wsDir, "BUILD"))
+		if err != nil {
+			t.Fatalf("os.ReadFile(BUILD) failed: %v", err)
+		}
+		if string(got) != initial {
+			t.Errorf("BUILD was modified:\n%s", string(got))
+		}
+	})
+
+	t.Run("nil_writers_defaulted", func(t *testing.T) {
+		if got := BuildozerBatch(&Options{NumIO: 1}, []BuildozerCommand{{}}); got != 1 {
+			t.Errorf("BuildozerBatch() = %d, want 1", got)
+		}
+	})
+
+	t.Run("concurrent_multi_file_new_load_and_dict_remove", func(t *testing.T) {
+		wsDir := setupWorkspace(t, map[string]string{
+			"p1/BUILD": "foo(\n    name = \"r1\",\n    attrs = {\"a:b\": \"1\", \"keep\": \"2\"},\n)\n",
+			"p2/BUILD": "foo(\n    name = \"r2\",\n    attrs = {\"a:b\": \"1\", \"keep\": \"2\"},\n)\n",
+			"p3/BUILD": "foo(\n    name = \"r3\",\n    attrs = {\"a:b\": \"1\", \"keep\": \"2\"},\n)\n",
+			"p4/BUILD": "foo(\n    name = \"r4\",\n    attrs = {\"a:b\": \"1\", \"keep\": \"2\"},\n)\n",
+		})
+		var out, errOut strings.Builder
+		opts := NewOpts()
+		opts.RootDir = wsDir
+		opts.NumIO = 4
+		opts.OutWriter = &out
+		opts.ErrWriter = &errOut
+
+		batch := []BuildozerCommand{
+			{
+				Commands: []Command{{Command: "new_load", Args: []string{"//tools:defs.bzl", "my_alias=foo"}}},
+				Targets:  []string{"//...:__pkg__"},
+			},
+			{
+				Commands: []Command{{Command: "dict_remove", Args: []string{"attrs", `a\:b`}}},
+				Targets:  []string{"//...:all"},
+			},
+		}
+		if got := BuildozerBatch(opts, batch); got != 0 {
+			t.Fatalf("BuildozerBatch() = %d, want 0; stderr: %s", got, errOut.String())
+		}
+		for _, pkg := range []string{"p1", "p2", "p3", "p4"} {
+			got, err := os.ReadFile(filepath.Join(wsDir, pkg, "BUILD"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			content := string(got)
+			if !strings.Contains(content, `load("//tools:defs.bzl", my_alias = "foo")`) {
+				t.Errorf("%s/BUILD missing expected aliased load:\n%s", pkg, content)
+			}
+			if strings.Contains(content, `"a:b"`) || !strings.Contains(content, `"keep"`) {
+				t.Errorf("%s/BUILD dict_remove result unexpected:\n%s", pkg, content)
+			}
+		}
+	})
+
+	t.Run("invalid_utf8_proto_marshal_error", func(t *testing.T) {
+		wsDir := setupWorkspace(t, map[string]string{
+			"BUILD": "foo(name = \"bad\", desc = \"\\377\")\n",
+		})
+		var out, errOut strings.Builder
+		opts := NewOpts()
+		opts.RootDir = wsDir
+		opts.IsPrintingProto = true
+		opts.OutWriter = &out
+		opts.ErrWriter = &errOut
+
+		batch := []BuildozerCommand{
+			{Commands: []Command{{Command: "print", Args: []string{"desc"}}}, Targets: []string{"//:bad"}},
+		}
+		if got := BuildozerBatch(opts, batch); got != 2 {
+			t.Errorf("BuildozerBatch() = %d, want 2; stderr: %s", got, errOut.String())
+		}
+		if out.Len() != 0 {
+			t.Errorf("stdout = %q, want empty", out.String())
+		}
+		if !strings.Contains(errOut.String(), "marshaling error:") {
+			t.Errorf("stderr = %q, want substring %q", errOut.String(), "marshaling error:")
+		}
+	})
+
+	t.Run("json_marshal_write_error", func(t *testing.T) {
+		wsDir := setupWorkspace(t, map[string]string{
+			"BUILD": "foo(name = \"a\")\n",
+		})
+		var errOut strings.Builder
+		opts := NewOpts()
+		opts.RootDir = wsDir
+		opts.IsPrintingJSON = true
+		opts.OutWriter = failingWriter{}
+		opts.ErrWriter = &errOut
+
+		batch := []BuildozerCommand{
+			{Commands: []Command{{Command: "print", Args: []string{"name"}}}, Targets: []string{"//:a"}},
+		}
+		if got := BuildozerBatch(opts, batch); got != 2 {
+			t.Errorf("BuildozerBatch() = %d, want 2; stderr: %s", got, errOut.String())
+		}
+		if !strings.Contains(errOut.String(), "json marshaling error:") {
+			t.Errorf("stderr = %q, want substring %q", errOut.String(), "json marshaling error:")
+		}
+	})
+
+	t.Run("nil_opts", func(t *testing.T) {
+		if got := BuildozerBatch(nil, nil); got != 0 {
+			t.Errorf("BuildozerBatch(nil, nil) = %d, want 0", got)
+		}
+		if got := BuildozerBatch(nil, []BuildozerCommand{{Targets: []string{"//:a"}}}); got != 1 {
+			t.Errorf("BuildozerBatch(nil, invalid) = %d, want 1", got)
+		}
+	})
+
+	t.Run("unresolved_cwd_returns_error", func(t *testing.T) {
+		switch runtime.GOOS {
+		case "windows":
+			t.Skip("cannot remove current working directory on Windows")
+		case "darwin":
+			// macOS libc getcwd resolves via F_GETPATH / vnode cache, so os.Getwd
+			// continues to succeed after the current directory has been unlinked.
+			t.Skip("os.Getwd still resolves an unlinked current working directory on macOS")
+		}
+		dead := filepath.Join(t.TempDir(), "gone")
+		if err := os.Mkdir(dead, 0755); err != nil {
+			t.Fatal(err)
+		}
+		t.Chdir(dead)
+		if err := os.Remove(dead); err != nil {
+			t.Fatal(err)
+		}
+		var out, errOut strings.Builder
+		opts := NewOpts()
+		opts.OutWriter = &out
+		opts.ErrWriter = &errOut
+
+		batch := []BuildozerCommand{
+			{Commands: []Command{{Command: "print", Args: []string{"name"}}}, Targets: []string{":a"}},
+		}
+		if got := BuildozerBatch(opts, batch); got != 2 {
+			t.Errorf("BuildozerBatch() = %d, want 2; stderr: %s", got, errOut.String())
+		}
+		if !strings.Contains(errOut.String(), "cannot make path absolute") {
+			t.Errorf("stderr = %q, want substring %q", errOut.String(), "cannot make path absolute")
+		}
+	})
+
+	t.Run("disable_symlink_safety_rejected", func(t *testing.T) {
+		dir := setupWorkspace(t, map[string]string{
+			"BUILD": `cc_library(name = "a")` + "\n",
+		})
+		var errOut strings.Builder
+		opts := NewOpts()
+		opts.RootDir = dir
+		opts.DisableSymlinkSafety = true
+		opts.ErrWriter = &errOut
+
+		batch := []BuildozerCommand{
+			{Commands: []Command{{Command: "add", Args: []string{"tags", "t"}}}, Targets: []string{"//:a"}},
+		}
+		if got := BuildozerBatch(opts, batch); got != 1 {
+			t.Errorf("BuildozerBatch(DisableSymlinkSafety=true) = %d, want 1", got)
+		}
+		if !strings.Contains(errOut.String(), "DisableSymlinkSafety") {
+			t.Errorf("stderr = %q, want DisableSymlinkSafety rejection", errOut.String())
+		}
+	})
+
+	t.Run("ignores_global_disable_symlink_safety", func(t *testing.T) {
+		if runtime.GOOS != "linux" {
+			t.Skip("Symlink safety checks are only supported on Linux")
+		}
+		helperWs := setupWorkspace(t, map[string]string{
+			"BUILD": `cc_library(name = "ok")` + "\n",
+		})
+		t.Cleanup(func() {
+			var out, errOut strings.Builder
+			resetOpts := NewOpts()
+			resetOpts.RootDir = helperWs
+			resetOpts.OutWriter = &out
+			resetOpts.ErrWriter = &errOut
+			Buildozer(resetOpts, []string{"print name", "//:ok"})
+		})
+
+		// Simulate an earlier Buildozer call leaving file.DisableSymlinkSafety enabled.
+		var out, errOut strings.Builder
+		disableOpts := NewOpts()
+		disableOpts.RootDir = helperWs
+		disableOpts.DisableSymlinkSafety = true
+		disableOpts.OutWriter = &out
+		disableOpts.ErrWriter = &errOut
+		if got := Buildozer(disableOpts, []string{"print name", "//:ok"}); got != 0 {
+			t.Fatalf("Buildozer(DisableSymlinkSafety=true) = %d, want 0; stderr: %s", got, errOut.String())
+		}
+
+		wsDir := t.TempDir()
+		outsideDir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(wsDir, "WORKSPACE"), nil, 0644); err != nil {
+			t.Fatal(err)
+		}
+		outsideBuildFile := filepath.Join(outsideDir, "BUILD")
+		initialContent := `cc_library(name = "lib")` + "\n"
+		if err := os.WriteFile(outsideBuildFile, []byte(initialContent), 0644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(outsideBuildFile, filepath.Join(wsDir, "BUILD")); err != nil {
+			t.Fatal(err)
+		}
+
+		out.Reset()
+		errOut.Reset()
+		opts := NewOpts()
+		opts.RootDir = wsDir
+		opts.OutWriter = &out
+		opts.ErrWriter = &errOut
+		batch := []BuildozerCommand{
+			{Commands: []Command{{Command: "add", Args: []string{"deps", "//foo:bar"}}}, Targets: []string{"//:lib"}},
+		}
+		if got := BuildozerBatch(opts, batch); got != 2 {
+			t.Errorf("BuildozerBatch() = %d, want 2 (symlink write blocked); stderr: %s", got, errOut.String())
+		}
+		got, err := os.ReadFile(outsideBuildFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != initialContent {
+			t.Errorf("outside BUILD file was modified despite symlink safety:\n%s", string(got))
+		}
+	})
+
+	t.Run("concurrent_calls_race_free", func(t *testing.T) {
+		dirs := make([]string, 4)
+		for i := range dirs {
+			dirs[i] = setupWorkspace(t, map[string]string{
+				"BUILD": `cc_library(name = "a")` + "\n",
+			})
+		}
+		var wg sync.WaitGroup
+		for _, dir := range dirs {
+			wg.Add(1)
+			go func(dir string) {
+				defer wg.Done()
+				var out, errOut strings.Builder
+				opts := NewOpts()
+				opts.RootDir = dir
+				opts.OutWriter = &out
+				opts.ErrWriter = &errOut
+				batch := []BuildozerCommand{
+					{Commands: []Command{{Command: "add", Args: []string{"tags", "t"}}}, Targets: []string{"//:a"}},
+				}
+				if got := BuildozerBatch(opts, batch); got != 0 {
+					t.Errorf("BuildozerBatch() = %d, want 0; stderr: %s", got, errOut.String())
+				}
+			}(dir)
+		}
+		wg.Wait()
+	})
+
+	t.Run("multi_file_writers_race_free", func(t *testing.T) {
+		files := make(map[string]string)
+		var batch []BuildozerCommand
+		for _, pkg := range []string{"p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8"} {
+			files[pkg+"/BUILD"] = `cc_library(name = "lib")` + "\n"
+			batch = append(batch,
+				BuildozerCommand{
+					Commands: []Command{{Command: "add", Args: []string{"tags", "t"}}},
+					Targets:  []string{"//" + pkg + ":lib"},
+				},
+				BuildozerCommand{
+					Commands: []Command{{Command: "print", Args: []string{"missing_attr"}}},
+					Targets:  []string{"//" + pkg + ":lib"},
+				},
+			)
+		}
+		dir := setupWorkspace(t, files)
+		var shared bytes.Buffer
+		opts := NewOpts()
+		opts.RootDir = dir
+		opts.Stdout = true
+		opts.OutWriter = &shared
+		opts.ErrWriter = &shared
+		if got := BuildozerBatch(opts, batch); got != 0 {
+			t.Errorf("BuildozerBatch() = %d, want 0; output:\n%s", got, shared.String())
+		}
+		if !strings.Contains(shared.String(), "has no attribute") {
+			t.Errorf("output = %q, want missing attribute warnings", shared.String())
+		}
+	})
+}
+
+func TestParseBuildozerCommands(t *testing.T) {
+	t.Run("raw_args", func(t *testing.T) {
+		opts := NewOpts()
+		got, err := ParseBuildozerCommands(opts, []string{"add deps :x", "set testonly True", "//:a", "//:b"})
+		if err != nil {
+			t.Fatalf("ParseBuildozerCommands() error: %v", err)
+		}
+		want := []BuildozerCommand{
+			{
+				Commands: []Command{
+					{Command: "add", Args: []string{"deps", ":x"}},
+					{Command: "set", Args: []string{"testonly", "True"}},
+				},
+				Targets: []string{"//:a", "//:b"},
+			},
+		}
+		if diff := cmp.Diff(want, got); diff != "" {
+			t.Errorf("ParseBuildozerCommands() diff (-want +got):\n%s", diff)
+		}
+	})
+
+	t.Run("nil_opts", func(t *testing.T) {
+		got, err := ParseBuildozerCommands(nil, []string{"add deps :x", "//:a"})
+		if err != nil {
+			t.Fatalf("ParseBuildozerCommands(nil, ...) error: %v", err)
+		}
+		want := []BuildozerCommand{
+			{
+				Commands: []Command{
+					{Command: "add", Args: []string{"deps", ":x"}},
+				},
+				Targets: []string{"//:a"},
+			},
+		}
+		if diff := cmp.Diff(want, got); diff != "" {
+			t.Errorf("ParseBuildozerCommands(nil, ...) diff (-want +got):\n%s", diff)
+		}
+	})
+
+	t.Run("commands_file_and_wildcard", func(t *testing.T) {
+		cmdFile := filepath.Join(t.TempDir(), "cmds.txt")
+		content := "# comment\nadd deps :x|set testonly True|//:a\nremove tags foo|*\n"
+		if err := os.WriteFile(cmdFile, []byte(content), 0644); err != nil {
+			t.Fatalf("os.WriteFile() failed: %v", err)
+		}
+		opts := NewOpts()
+		opts.CommandsFiles = []string{cmdFile}
+		got, err := ParseBuildozerCommands(opts, []string{"//:b", "//:c"})
+		if err != nil {
+			t.Fatalf("ParseBuildozerCommands() error: %v", err)
+		}
+		want := []BuildozerCommand{
+			{
+				Commands: []Command{
+					{Command: "add", Args: []string{"deps", ":x"}},
+					{Command: "set", Args: []string{"testonly", "True"}},
+				},
+				Targets: []string{"//:a"},
+			},
+			{
+				Commands: []Command{
+					{Command: "remove", Args: []string{"tags", "foo"}},
+				},
+				Targets: []string{"//:b", "//:c"},
+			},
+		}
+		if diff := cmp.Diff(want, got); diff != "" {
+			t.Errorf("ParseBuildozerCommands() diff (-want +got):\n%s", diff)
+		}
+	})
+
+	t.Run("errors", func(t *testing.T) {
+		t.Run("too_few_args", func(t *testing.T) {
+			opts := NewOpts()
+			if _, err := ParseBuildozerCommands(opts, []string{"add deps", "//:a"}); err == nil {
+				t.Errorf("ParseBuildozerCommands() succeeded, want error")
+			}
+		})
+		t.Run("unknown_command", func(t *testing.T) {
+			opts := NewOpts()
+			if _, err := ParseBuildozerCommands(opts, []string{"add_deps bar", "//:a"}); err == nil {
+				t.Errorf("ParseBuildozerCommands() succeeded, want error")
+			}
+		})
+		t.Run("malformed_args", func(t *testing.T) {
+			for _, args := range [][]string{
+				{"set kind", "//:a"},
+				{"set srcs:expr", "//:a"},
+				{"set_if_absent srcs:expr", "//:a"},
+				{"use_repo_add dev @repo//ext.bzl", "//MODULE.bazel:all"},
+				{"use_repo_remove dev @repo//ext.bzl", "//MODULE.bazel:all"},
+			} {
+				var ue usageError
+				if _, err := ParseBuildozerCommands(NewOpts(), args); !errors.As(err, &ue) {
+					t.Errorf("ParseBuildozerCommands(%q) err = %v, want usageError", args, err)
+				}
+			}
+		})
+		t.Run("missing_target", func(t *testing.T) {
+			if _, err := ParseBuildozerCommands(NewOpts(), []string{"add deps :x"}); err == nil {
+				t.Errorf("ParseBuildozerCommands(missing raw target) succeeded, want error")
+			}
+			cmdFile := filepath.Join(t.TempDir(), "cmds.txt")
+			if err := os.WriteFile(cmdFile, []byte("set testonly True|*\n"), 0644); err != nil {
+				t.Fatalf("os.WriteFile() failed: %v", err)
+			}
+			opts := NewOpts()
+			opts.CommandsFiles = []string{cmdFile}
+			if _, err := ParseBuildozerCommands(opts, nil); err == nil {
+				t.Errorf("ParseBuildozerCommands(wildcard without args) succeeded, want error")
+			}
+		})
+		t.Run("missing_command_file", func(t *testing.T) {
+			opts := NewOpts()
+			opts.CommandsFiles = []string{filepath.Join(t.TempDir(), "missing.txt")}
+			if _, err := ParseBuildozerCommands(opts, nil); err == nil {
+				t.Errorf("ParseBuildozerCommands() succeeded, want error")
+			}
+		})
+	})
 }
