@@ -465,3 +465,45 @@ def macro(name: string = "default"):
 		[]string{},
 		scopeBzl)
 }
+
+func TestUnnamedMacroDeterministicOrder(t *testing.T) {
+	distinct := `
+z_rule = rule()
+a_rule = rule()
+m_rule = rule()
+
+def native_macro():
+  native.genrule()
+  native.filegroup()
+  native.alias()
+
+def local_macro():
+  z_rule()
+  a_rule()
+  m_rule()
+`
+	wantDistinct := []string{
+		`5: The macro "native_macro" should have a keyword argument called "name".
+
+It is considered a macro because it calls a rule or another macro "native.genrule" on line 6.`,
+		`10: The macro "local_macro" should have a keyword argument called "name".
+
+It is considered a macro because it calls a rule or another macro "z_rule" on line 11.`,
+	}
+	for i := 0; i < 20; i++ {
+		checkFindings(t, "unnamed-macro", distinct, wantDistinct, scopeBzl)
+	}
+
+	// Repeated calls report the first call site.
+	checkFindings(t, "unnamed-macro", `
+def repeated():
+  native.filegroup()
+  native.filegroup()
+`,
+		[]string{
+			`1: The macro "repeated" should have a keyword argument called "name".
+
+It is considered a macro because it calls a rule or another macro "native.filegroup" on line 2.`,
+		},
+		scopeBzl)
+}

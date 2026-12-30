@@ -61,10 +61,10 @@ func acceptsNameArgument(def *build.DefStmt) bool {
 
 // fileData represents information about rules and functions extracted from a file
 type fileData struct {
-	loadedSymbols map[string]function           // Symbols loaded from other files.
-	rulesOrMacros map[string]bool               // all rules or macros defined in the file.
-	functions     map[string]map[string]funCall // outer map: all functions defined in the file, inner map: all distinct function calls from the given function
-	aliases       map[string]function           // all top-level aliases (e.g. `foo = bar`).
+	loadedSymbols map[string]function  // Symbols loaded from other files.
+	rulesOrMacros map[string]bool      // all rules or macros defined in the file.
+	functions     map[string][]funCall // calls made by each function defined in the file, in source order
+	aliases       map[string]function  // all top-level aliases (e.g. `foo = bar`).
 }
 
 // resolvesExternal takes a local function definition and replaces it with an external one if it's been defined
@@ -83,19 +83,19 @@ func exprLine(expr build.Expr) int {
 }
 
 // getFunCalls extracts information about functions that are being called from the given function
-func getFunCalls(def *build.DefStmt, pkg, filename string, externalSymbols map[string]function) map[string]funCall {
-	funCalls := make(map[string]funCall)
+func getFunCalls(def *build.DefStmt, pkg, filename string, externalSymbols map[string]function) []funCall {
+	var funCalls []funCall
 	build.Walk(def, func(expr build.Expr, stack []build.Expr) {
 		call, ok := expr.(*build.CallExpr)
 		if !ok {
 			return
 		}
 		if ident, ok := call.X.(*build.Ident); ok {
-			funCalls[ident.Name] = funCall{
+			funCalls = append(funCalls, funCall{
 				function:  resolveExternal(function{pkg, filename, ident.Name}, externalSymbols),
 				nameAlias: ident.Name,
 				line:      exprLine(call),
-			}
+			})
 			return
 		}
 		dot, ok := call.X.(*build.DotExpr)
@@ -106,14 +106,14 @@ func getFunCalls(def *build.DefStmt, pkg, filename string, externalSymbols map[s
 			return
 		}
 		name := "native." + dot.Name
-		funCalls[name] = funCall{
+		funCalls = append(funCalls, funCall{
 			function: function{
 				name:     dot.Name,
 				filename: nativeModule,
 			},
 			nameAlias: name,
 			line:      exprLine(dot),
-		}
+		})
 	})
 	return funCalls
 }
@@ -127,7 +127,7 @@ func analyzeFile(f *build.File) fileData {
 	report := fileData{
 		loadedSymbols: make(map[string]function),
 		rulesOrMacros: make(map[string]bool),
-		functions:     make(map[string]map[string]funCall),
+		functions:     make(map[string][]funCall),
 		aliases:       make(map[string]function),
 	}
 
