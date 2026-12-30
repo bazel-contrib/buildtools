@@ -101,6 +101,8 @@ rule(
       "bbb": attr.label_list(mandatory = True, non_empty = (
 					not foo.bar()
 			)),
+      "ccc": attr.label_list(mandatory = True, non_empty = foo),
+      "ddd": attr.label_list(mandatory = True, non_empty = foo if bar else baz),
   }
 )`, `
 rule(
@@ -113,6 +115,8 @@ rule(
       "bbb": attr.label_list(mandatory = True, allow_empty = (
 					foo.bar()
 			)),
+      "ccc": attr.label_list(mandatory = True, allow_empty = not foo),
+      "ddd": attr.label_list(mandatory = True, allow_empty = not (foo if bar else baz)),
   }
 )`,
 		[]string{
@@ -122,6 +126,8 @@ rule(
 			":6: non_empty attributes for attr definitions are deprecated in favor of allow_empty.",
 			":7: non_empty attributes for attr definitions are deprecated in favor of allow_empty.",
 			":8: non_empty attributes for attr definitions are deprecated in favor of allow_empty.",
+			":11: non_empty attributes for attr definitions are deprecated in favor of allow_empty.",
+			":12: non_empty attributes for attr definitions are deprecated in favor of allow_empty.",
 		},
 		scopeBzl)
 }
