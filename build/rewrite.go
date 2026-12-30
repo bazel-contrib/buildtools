@@ -1439,9 +1439,23 @@ func removeParens(f *File, _ *Rewriter) {
 		}
 
 		switch x := pa.X.(type) {
-		case *Comprehension, *DictExpr, *Ident, *ListExpr, *LiteralExpr, *ParenExpr, *SetExpr, *StringExpr:
+		case *Comprehension, *DictExpr, *Ident, *ListExpr, *SetExpr, *StringExpr:
 			// These expressions don't need parens, remove them (recursively).
 			return Edit(x, simplify)
+		case *LiteralExpr:
+			// Keep parens around numeric dot receivers: `(1).real` would become
+			// `1.real`, where `1.` parses as a float. Conservatively keep them
+			// for floats too, avoiding `1..real` from `(1.).real`.
+			if len(stack) > 0 {
+				if _, ok := stack[len(stack)-1].(*DotExpr); ok {
+					return expr
+				}
+			}
+			return x
+		case *ParenExpr:
+			// Recurse with the same stack so nested parens around a dot receiver
+			// (e.g. `((1)).real`) keep the innermost pair.
+			return simplify(x, stack)
 		case *CallExpr:
 			// Parens might be needed if the callable is multiline.
 			start, end := x.X.Span()

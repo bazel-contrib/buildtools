@@ -783,3 +783,35 @@ func TestPrintTypeExprForceMultiLine(t *testing.T) {
 		})
 	}
 }
+
+func TestRemoveParensNumericDotReceiver(t *testing.T) {
+	tests := []struct {
+		input string
+		want  string
+	}{
+		{"x = (1).real\n", "x = (1).real\n"},
+		{"x = ((1)).real\n", "x = (1).real\n"},
+		{"x = (0x1).real\n", "x = (0x1).real\n"},
+		{"x = (1e5).real\n", "x = (1e5).real\n"},
+		{"x = (1.).real\n", "x = (1.).real\n"},
+		{"x = (1.0).real\n", "x = (1.0).real\n"},
+		{"x = ((a)).real\n", "x = a.real\n"},
+		{"x = ((1))\n", "x = 1\n"},
+	}
+
+	for _, tt := range tests {
+		t.Run(strings.TrimSpace(tt.input), func(t *testing.T) {
+			f, err := ParseBuild("BUILD", []byte(tt.input))
+			if err != nil {
+				t.Fatalf("ParseBuild(%q) failed: %v", tt.input, err)
+			}
+			got := string(Format(f))
+			if got != tt.want {
+				t.Errorf("Format(%q) = %q, want %q", tt.input, got, tt.want)
+			}
+			if _, err := ParseBuild("BUILD", []byte(got)); err != nil {
+				t.Errorf("formatted output %q failed to re-parse: %v", got, err)
+			}
+		})
+	}
+}
