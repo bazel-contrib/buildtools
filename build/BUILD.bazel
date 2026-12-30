@@ -1,7 +1,9 @@
-# gazelle:exclude parse.y.go
 load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
 load(":build_defs.bzl", "go_yacc")
 
+# Generates parse.y.go, which is checked in. The library uses the checked in copy,
+# so that a build does not compile and run goyacc.
+# gazelle:exclude parse.y.baz.go
 go_yacc(
     src = "parse.y",
     out = "parse.y.baz.go",
@@ -11,7 +13,7 @@ go_library(
     name = "build",
     srcs = [
         "lex.go",
-        "parse.y.baz.go",  # keep
+        "parse.y.go",
         "print.go",
         "quote.go",
         "rewrite.go",
@@ -44,9 +46,8 @@ go_test(
         "walk_test.go",
     ],
     data = glob(["testdata/*"]) + [
-        # parse.y.go is checked in to satisfy the Go community
-        # https://github.com/bazel-contrib/buildtools/issues/14
-        # this test ensures it doesn't get stale.
+        # parse.y.go is checked in (https://github.com/bazel-contrib/buildtools/issues/14)
+        # and this test ensures it doesn't get stale.
         "parse.y.baz.go",
         "parse.y.go",
         "rewrite_test_files/original_formatted.star",
