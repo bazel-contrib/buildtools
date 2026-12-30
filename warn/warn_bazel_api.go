@@ -242,6 +242,7 @@ func useApparentRepoNameIfExternal(load string, fileReader *FileReader) string {
 		}
 	}
 	l.Repository = apparentName
+	l.Canonical = false
 	return l.Format()
 }
 
