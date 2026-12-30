@@ -415,4 +415,30 @@ def l():
 			`:8: "Skylark" is an outdated name of the language, please use "starlark" instead.`,
 		},
 		scopeEverywhere)
+
+	checkFindingsAndFix(t, "skylark-comment", `
+# Skylark is SKYLARK is skylark, see skylark/lib
+foo()
+`, `
+# Starlark is STARLARK is starlark, see skylark/lib
+foo()
+`,
+		[]string{
+			`:1: "Skylark" is an outdated name of the language, please use "starlark" instead.`,
+		},
+		scopeEverywhere)
+
+	checkFindingsAndFix(t, "skylark-docstring", `
+"""
+Skylark rules – they're written in Skylark
+"""
+`, `
+"""
+Starlark rules – they're written in Starlark
+"""
+`,
+		[]string{
+			`:1: "Skylark" is an outdated name of the language, please use "starlark" instead.`,
+		},
+		scopeEverywhere)
 }

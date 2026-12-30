@@ -262,16 +262,21 @@ var skylarkRegex = regexp.MustCompile("(?i)skylark")
 // regular expression, but negative look-aheads and look-behinds are not
 // supported by Go regexp module.
 func replaceSkylark(s string) (newString string, changed bool) {
-	newString = s
+	var b strings.Builder
+	last := 0
 	for _, r := range skylarkRegex.FindAllStringIndex(s, -1) {
 		if r[0] > 0 && s[r[0]-1] == '/' {
 			continue
 		}
-		if r[1] < len(s)-1 && s[r[1]+1] == '/' {
+		if r[1] < len(s) && s[r[1]] == '/' {
 			continue
 		}
-		newString = newString[:r[0]] + skylarkToStarlark(newString[r[0]:r[1]]) + newString[r[1]:]
+		b.WriteString(s[last:r[0]])
+		b.WriteString(skylarkToStarlark(s[r[0]:r[1]]))
+		last = r[1]
 	}
+	b.WriteString(s[last:])
+	newString = b.String()
 	return newString, newString != s
 }
 
@@ -337,6 +342,9 @@ func checkSkylarkDocstring(stmts []build.Expr) *LinterFinding {
 	}
 	newDocString := *docString
 	newDocString.Value = newValue
+	// Update the token as well, otherwise the printer has to quote the value from scratch and
+	// escapes all non-ASCII characters in it.
+	newDocString.Token, _ = replaceSkylark(docString.Token)
 	return makeLinterFinding(docString, msg, LinterReplacement{doc, &newDocString})
 }
 
