@@ -741,8 +741,9 @@ func outputGroupWarning(f *build.File) []*LinterFinding {
 			makeLinterFinding(outputGroup,
 				`"ctx.attr.dep.output_group" is deprecated in favor of "ctx.attr.dep[OutputGroupInfo]".`,
 				LinterReplacement{expr, &build.IndexExpr{
-					X: dep,
-					Y: &build.Ident{Name: "OutputGroupInfo"},
+					Comments: outputGroup.Comments,
+					X:        dep,
+					Y:        &build.Ident{Name: "OutputGroupInfo"},
 				},
 				}))
 	})

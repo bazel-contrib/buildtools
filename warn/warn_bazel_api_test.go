@@ -336,6 +336,27 @@ def _impl(ctx):
 			`:2: "ctx.attr.dep.output_group" is deprecated in favor of "ctx.attr.dep[OutputGroupInfo]".`,
 		},
 		scopeBzl)
+
+	checkFindingsAndFix(t, "output-group", `
+def _impl(ctx):
+    return [
+        # Needed for the coverage report
+        ctx.attr.lib.output_group,
+        ctx.attr.tool.output_group,  # only on Linux
+    ]
+`, `
+def _impl(ctx):
+    return [
+        # Needed for the coverage report
+        ctx.attr.lib[OutputGroupInfo],
+        ctx.attr.tool[OutputGroupInfo],  # only on Linux
+    ]
+`,
+		[]string{
+			`:4: "ctx.attr.dep.output_group" is deprecated in favor of "ctx.attr.dep[OutputGroupInfo]".`,
+			`:5: "ctx.attr.dep.output_group" is deprecated in favor of "ctx.attr.dep[OutputGroupInfo]".`,
+		},
+		scopeBzl)
 }
 
 func TestNativeGitRepositoryWarning(t *testing.T) {
