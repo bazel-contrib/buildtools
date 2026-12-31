@@ -1,0 +1,28 @@
+# Tuples without parentheses can only be split with a backslash.
+
+def plus(ctx):
+    return ctx.attr.prefix + \
+        ctx.label.name, [ctx.file.src]
+
+def conjunction(a, b):
+    return a and \
+        b, not a
+
+def method(name):
+    return name \
+        .lower(), True
+
+x, y = 1, 2 + \
+    3
+
+# The backslash isn't needed in the brackets of an index or a slice.
+
+a = foo[1 +
+    2]
+
+b = foo[1 +  # comment
+    2, 3]
+
+c = foo[1 +
+    2:3 +
+    4]
