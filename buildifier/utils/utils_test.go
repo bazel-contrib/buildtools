@@ -1,5 +1,5 @@
 /*
-Copyright 2020 Google LLC
+Copyright 2026 Google LLC
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -17,151 +17,35 @@ limitations under the License.
 package utils
 
 import (
+	"os"
+	"path/filepath"
+	"slices"
 	"testing"
 )
 
-func TestIsStarlarkFile(t *testing.T) {
-	tests := []struct {
-		filename string
-		ok       bool
-	}{
-		{
-			filename: "BUILD",
-			ok:       true,
-		},
-		{
-			filename: "BUILD.bazel",
-			ok:       true,
-		},
-		{
-			filename: "BUILD.oss",
-			ok:       true,
-		},
-		{
-			filename: "BUILD.foo.bazel",
-			ok:       true,
-		},
-		{
-			filename: "BUILD.foo.oss",
-			ok:       true,
-		},
-		{
-			filename: "build.foo.bazel",
-			ok:       true,
-		},
-		{
-			filename: "foo.BUILD.bazel",
-			ok:       true,
-		},
-		{
-			filename: "foo.BUILD",
-			ok:       true,
-		},
-		{
-			filename: "build.foo.oss",
-			ok:       false,
-		},
-		{
-			filename: "build.oss",
-			ok:       false,
-		},
-		{
-			filename: "WORKSPACE",
-			ok:       true,
-		},
-		{
-			filename: "WORKSPACE.bazel",
-			ok:       true,
-		},
-		{
-			filename: "WORKSPACE.oss",
-			ok:       true,
-		},
-		{
-			filename: "WORKSPACE.foo.bazel",
-			ok:       true,
-		},
-		{
-			filename: "WORKSPACE.foo.oss",
-			ok:       true,
-		},
-		{
-			filename: "workspace.foo.bazel",
-			ok:       true,
-		},
-		{
-			filename: "workspace.foo.oss",
-			ok:       false,
-		},
-		{
-			filename: "workspace.oss",
-			ok:       false,
-		},
-		{
-			filename: "build.gradle",
-			ok:       false,
-		},
-		{
-			filename: "workspace.xml",
-			ok:       false,
-		},
-		{
-			filename: "foo.bzl",
-			ok:       true,
-		},
-		{
-			filename: "foo.BZL",
-			ok:       false,
-		},
-		{
-			filename: "build.bzl",
-			ok:       true,
-		},
-		{
-			filename: "workspace.sky",
-			ok:       true,
-		},
-		{
-			filename: "foo.star",
-			ok:       true,
-		},
-		{
-			filename: "foo.bar",
-			ok:       false,
-		},
-		{
-			filename: "foo.build",
-			ok:       false,
-		},
-		{
-			filename: "foo.workspace",
-			ok:       false,
-		},
-		{
-			filename: "MODULE.bazel",
-			ok:       true,
-		},
-		{
-			filename: "my.MODULE.bazel",
-			ok:       true,
-		},
-		{
-			filename: "MODULE.bazel.other",
-			ok:       false,
-		},
-		{
-			filename: "foo.bazel",
-			ok:       true,
-		},
-		{
-			filename: "REPO.bazel",
-			ok:       true,
-		},
+func TestExpandDirectories(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.Mkdir("examples", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	buildFile := filepath.Join("examples", "BUILD")
+	for name, content := range map[string]string{
+		"MODULE.bazel": "",
+		".bazelignore": "examples\n",
+		buildFile:      "",
+		"explicit.txt": "",
+	} {
+		if err := os.WriteFile(name, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 
-	for _, tc := range tests {
-		if isStarlarkFile(tc.filename) != tc.ok {
-			t.Errorf("Wrong result for %q, want %t", tc.filename, tc.ok)
-		}
+	args := []string{".", "explicit.txt"}
+	got, err := ExpandDirectories(&args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"MODULE.bazel", buildFile, "explicit.txt"}; !slices.Equal(got, want) {
+		t.Errorf("ExpandDirectories() = %q, want %q", got, want)
 	}
 }

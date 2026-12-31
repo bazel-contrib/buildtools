@@ -10,6 +10,7 @@ go_library(
     importpath = "github.com/bazel-contrib/buildtools/v10/buildifier/config",
     visibility = ["//buildifier:__pkg__"],
     deps = [
+        "//buildifier/internal/discovery",
         "//tables",
         "//warn",
         "//wspace",

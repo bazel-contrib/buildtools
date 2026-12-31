@@ -47,6 +47,8 @@ echo -e '{ "type": "build" }' > test_dir/.buildifier.test.json # demonstrate con
 mkdir test_dir/workspace  # name of a starlark file, but a directory
 mkdir test_dir/.git  # contents should be ignored
 echo -e "a+b" > test_dir/.git/git.bzl
+mkdir -p test_dir/excluded/nested
+echo -e "$INPUT" > test_dir/excluded/nested/excluded.bzl
 cat > test_dir/MODULE.bazel <<'EOF'
 module(name='my-module',version='1.0',compatibility_level=1)
 include("cpp.MODULE.bazel")
@@ -134,9 +136,10 @@ EOF
 cp test_dir/foo.bar golden/foo.bar
 cp test_dir/subdir/build golden/build
 cp test_dir/.git/git.bzl golden/git.bzl
+cp test_dir/excluded/nested/excluded.bzl golden/excluded.bzl
 
 "$buildifier" < test_dir/BUILD > stdout
-"$buildifier" -r test_dir
+"$buildifier" -r --exclude='excluded/*' test_dir
 "$buildifier" test.bzl
 "$buildifier" --path=foo.bzl test2.bzl
 "$buildifier" --config=test_dir/.buildifier.test.json < test_dir/test.bzl > test_dir/test.bzl.BUILD.out
@@ -390,10 +393,81 @@ diff -u test.bzl golden/test.bzl.golden
 diff -u test2.bzl golden/test.bzl.golden
 diff -u stdout golden/test.bzl.golden
 diff -u test_dir/.git/git.bzl golden/git.bzl
+diff -u test_dir/excluded/nested/excluded.bzl golden/excluded.bzl
 diff -u test_dir/MODULE.bazel golden/MODULE.bazel.golden
 diff -u test_dir/REPO.bazel golden/REPO.bazel.golden
 diff -u test_dir/VENDOR.bazel golden/VENDOR.bazel.golden
 diff -u test_dir/.buildifier.example.json golden/.buildifier.example.json
+
+# Workspace ignores only apply when requested.
+(
+  cd test_dir
+  echo excluded > .bazelignore
+  "$buildifier" -r -respect_ignores excluded 2> ../stderr
+  grep -Fxq 'buildifier: warning: skipping excluded path excluded' ../stderr || die "Missing warning for an excluded directory"
+  "$buildifier" -r -respect_ignores excluded/nested/excluded.bzl 2> ../stderr
+  grep -Fxq 'buildifier: warning: skipping excluded path excluded/nested/excluded.bzl' ../stderr || die "Missing warning for an excluded file"
+  diff -u excluded/nested/excluded.bzl ../golden/excluded.bzl
+  "$buildifier" -r excluded
+  diff -u excluded/nested/excluded.bzl ../golden/test.bzl.golden
+)
+
+# An unsupported ignore expression in a later workspace must fail before
+# formatting files that were already discovered.
+(
+  mkdir -p computed_ignores
+  echo 'ignore_directories(["vendor"] + ["generated"])' > computed_ignores/REPO.bazel
+  cp golden/excluded.bzl test_dir/untouched.bzl
+  ret=0
+  "$buildifier" -r -respect_ignores test_dir/untouched.bzl computed_ignores 2> stderr || ret=$?
+  [[ $ret -eq 3 ]] || die "Unsupported ignore_directories expression: expected exit 3, got $ret"
+  grep -Fq 'ignore_directories()' stderr || die "Missing ignore_directories diagnostic"
+  diff -u test_dir/untouched.bzl golden/excluded.bzl
+)
+
+# A nested workspace is also subject to the ignores of the workspace around
+# it, wherever the search starts.
+(
+  mkdir -p nested_ws/e2e
+  touch nested_ws/MODULE.bazel nested_ws/e2e/MODULE.bazel
+  echo e2e > nested_ws/.bazelignore
+  cp golden/excluded.bzl nested_ws/e2e/defs.bzl
+  "$buildifier" -r -respect_ignores nested_ws nested_ws/e2e nested_ws/e2e/defs.bzl
+  (cd nested_ws/e2e && "$buildifier" -r -respect_ignores .)
+  diff -u nested_ws/e2e/defs.bzl golden/excluded.bzl
+)
+
+# Like Bazel, reject an absolute .bazelignore entry before formatting anything.
+(
+  mkdir -p absolute_ignore
+  touch absolute_ignore/MODULE.bazel
+  echo /abs > absolute_ignore/.bazelignore
+  cp golden/excluded.bzl absolute_ignore/defs.bzl
+  ret=0
+  "$buildifier" -r -respect_ignores absolute_ignore 2> stderr || ret=$?
+  [[ $ret -eq 3 ]] || die "Absolute .bazelignore entry: expected exit 3, got $ret"
+  grep -Fq 'cannot be an absolute path' stderr || die "Missing .bazelignore diagnostic"
+  diff -u absolute_ignore/defs.bzl golden/excluded.bzl
+)
+
+# As in Bazel's glob(), a leading dot must be matched explicitly.
+(
+  mkdir -p dot_rule
+  touch dot_rule/MODULE.bazel
+  cp golden/excluded.bzl dot_rule/.hidden.bzl
+  "$buildifier" -r -exclude='.*.bzl' dot_rule
+  diff -u dot_rule/.hidden.bzl golden/excluded.bzl
+  "$buildifier" -r -exclude='*.bzl' dot_rule
+  diff -u dot_rule/.hidden.bzl golden/test.bzl.golden
+)
+
+# An invalid exclude pattern is reported even without -r.
+(
+  ret=0
+  "$buildifier" -exclude='/abs/**' test.bzl 2> stderr || ret=$?
+  [[ $ret -eq 2 ]] || die "Invalid exclude pattern: expected exit 2, got $ret"
+  grep -Fq 'invalid exclude pattern "/abs/**"' stderr || die "Missing exclude pattern diagnostic"
+)
 
 # Test run on a directory without -r
 "$buildifier" test_dir || ret=$?

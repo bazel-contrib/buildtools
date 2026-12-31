@@ -12,6 +12,7 @@ go_library(
     visibility = ["//buildifier:__subpackages__"],
     deps = [
         "//build",
+        "//buildifier/internal/discovery",
         "//warn",
     ],
 )
@@ -23,6 +24,10 @@ go_test(
         "utils_test.go",
     ],
     embed = [":utils"],
+    deps = [
+        "//build",
+        "//warn",
+    ],
 )
 
 alias(
