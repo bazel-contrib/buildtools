@@ -277,8 +277,15 @@ func ruleWarningWrapper(ruleWarning func(call *build.CallExpr, pkg string) *Lint
 // runWarningsFunction runs a linter/fixer function over a file and applies the fixes conditionally
 func runWarningsFunction(category string, f *build.File, fct func(f *build.File, pkg string, fileReader *FileReader) []*LinterFinding, formatted *[]byte, mode LintMode, fileReader *FileReader) []*Finding {
 	findings := []*Finding{}
+	// The disabled lines are the same for all findings, so they are only
+	// computed again after a fix has changed the file.
+	var disabled lineRanges
+	stale := true
 	for _, w := range fct(f, f.Pkg, fileReader) {
-		if !DisabledWarning(f, w.Start.Line, category) {
+		if stale {
+			disabled, stale = disabledLines(f, category), false
+		}
+		if !disabled.contain(w.Start.Line) {
 			finding := makeFinding(f, w.Start, w.End, category, w.URL, w.Message, true, len(w.Replacement) > 0, nil)
 			if len(w.Replacement) > 0 {
 				// An automatic fix exists
@@ -288,6 +295,7 @@ func runWarningsFunction(category string, f *build.File, fct func(f *build.File,
 					for _, r := range w.Replacement {
 						*r.Old = r.New
 					}
+					stale = true
 					finding = nil
 				case ModeSuggest:
 					// Apply the fix, calculate the diff and roll back the fix
@@ -318,10 +326,27 @@ func HasDisablingComment(expr build.Expr, warning string) bool {
 // DisabledWarning checks if the warning was disabled by a comment.
 // The comment format is buildozer: disable=<warning>
 func DisabledWarning(f *build.File, findingLine int, warning string) bool {
-	disabled := false
+	return disabledLines(f, warning).contain(findingLine)
+}
+
+// lineRanges is a list of inclusive ranges of line numbers.
+type lineRanges [][2]int
+
+func (r lineRanges) contain(line int) bool {
+	for _, x := range r {
+		if line >= x[0] && line <= x[1] {
+			return true
+		}
+	}
+	return false
+}
+
+// disabledLines returns the lines on which the warning is disabled by a comment.
+func disabledLines(f *build.File, warning string) lineRanges {
+	var ranges lineRanges
 
 	build.Walk(f, func(expr build.Expr, stack []build.Expr) {
-		if expr == nil {
+		if expr == nil || !HasDisablingComment(expr, warning) {
 			return
 		}
 
@@ -333,17 +358,10 @@ func DisabledWarning(f *build.File, findingLine int, warning string) bool {
 		if len(comments.After) > 0 {
 			_, end = comments.After[len(comments.After)-1].Span()
 		}
-		if findingLine < start.Line || findingLine > end.Line {
-			return
-		}
-
-		if HasDisablingComment(expr, warning) {
-			disabled = true
-			return
-		}
+		ranges = append(ranges, [2]int{start.Line, end.Line})
 	})
 
-	return disabled
+	return ranges
 }
 
 // FileWarnings returns a list of all warnings found in the file.

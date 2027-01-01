@@ -19,6 +19,7 @@ package warn
 import (
 	"bytes"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -535,5 +536,37 @@ for y in "foobar":
 				t.Errorf("Wrong disabled status for category %q at line %d: want %t, got %t", tc.category, line, shouldBeDisabled, disabled)
 			}
 		}
+	}
+}
+
+func TestDisabledWarningWithSeveralFindings(t *testing.T) {
+	f, err := build.ParseBzl("test.bzl", []byte(`a = PACKAGE_NAME
+b = PACKAGE_NAME  # buildozer: disable=package-name
+c = PACKAGE_NAME
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, mode := range []LintMode{ModeWarn, ModeFix} {
+		var lines []int
+		for _, finding := range FileWarnings(f, []string{"package-name"}, nil, mode, nil) {
+			lines = append(lines, finding.Start.Line)
+		}
+		want := []int{1, 3}
+		if mode == ModeFix {
+			want = nil
+		}
+		if !reflect.DeepEqual(lines, want) {
+			t.Errorf("mode %v: findings on lines %v, want %v", mode, lines, want)
+		}
+	}
+
+	want := `a = native.package_name()
+b = PACKAGE_NAME  # buildozer: disable=package-name
+c = native.package_name()
+`
+	if got := string(build.Format(f)); got != want {
+		t.Errorf("fixed file:\n%s\nwant:\n%s", got, want)
 	}
 }
