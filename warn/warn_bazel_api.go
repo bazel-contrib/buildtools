@@ -20,6 +20,7 @@ package warn
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -315,9 +316,41 @@ func notLoadedSymbolUsageCheckInternal(expr *build.Expr, env *bzlenv.Environment
 	return loads, findings
 }
 
+// mayUseName reports whether the file contains an identifier, or a `native.`
+// attribute, with one of the given names. It ignores scoping, so it can report
+// names that turn out to be defined locally.
+func mayUseName(f *build.File, names ...[]string) bool {
+	found := false
+	build.WalkInterruptable(f, func(expr build.Expr, _ []build.Expr) error {
+		var name string
+		switch node := expr.(type) {
+		case *build.Ident:
+			name = node.Name
+		case *build.DotExpr:
+			if ident, ok := node.X.(*build.Ident); ok && ident.Name == "native" {
+				name = node.Name
+			}
+		}
+		for _, list := range names {
+			found = found || name != "" && slices.Contains(list, name)
+		}
+		if found {
+			return &build.StopTraversalError{}
+		}
+		return nil
+	})
+	return found
+}
+
 // notLoadedUsageCheck checks whether there's a usage of a given not imported function or symbol in the file
 // and adds a load statement if necessary.
 func notLoadedUsageCheck(f *build.File, fileReader *FileReader, functions, symbols []string, loadFrom string) []*LinterFinding {
+	// Building the environment is much more expensive than looking for the
+	// names, and most files don't use any of them.
+	if !mayUseName(f, functions, symbols) {
+		return nil
+	}
+
 	toLoad := make(map[string]bool)
 	var findings []*LinterFinding
 
