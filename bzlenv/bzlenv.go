@@ -106,7 +106,10 @@ func (sc *block) declare(name string, kind ValueKind, definition build.Expr, id 
 // Get resolves the name and resolves information about the binding (or nil if it's not defined).
 func (e *Environment) Get(name string) *NameInfo {
 	for i := len(e.Blocks) - 1; i >= 0; i-- {
-		if ret, ok := e.Blocks[i][name]; ok {
+		if info, ok := e.Blocks[i][name]; ok {
+			// Copy only on a hit: taking the address of the lookup variable
+			// would move it to the heap on every iteration.
+			ret := info
 			return &ret
 		}
 	}
