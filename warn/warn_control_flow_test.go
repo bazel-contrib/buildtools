@@ -1038,6 +1038,29 @@ foo()
 `,
 		[]string{},
 		scopeEverywhere)
+
+	// Nested and sibling comprehension/lambda scopes shadowing outer variables
+	checkFindings(t, "unused-variable", `
+def foo(items):
+  x = 1
+  y = 2
+  z = 3
+  u = 4
+  return (
+      [x for x in items],
+      [(lambda x: ([x for x in items], x, [y for y in items if x]))(i) for i in items],
+      [z for z in items],
+      [w for w in [z] if w],
+      ([u for u in items], u),
+  )
+
+foo([])
+`,
+		[]string{
+			`:2: Variable "x" is unused.`,
+			`:3: Variable "y" is unused.`,
+		},
+		scopeEverywhere)
 }
 
 func TestUnusedVariableFunctionParameterCommentForms(t *testing.T) {

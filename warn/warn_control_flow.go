@@ -288,8 +288,23 @@ func extractIdentsFromStmt(stmt build.Expr, mutatingReceiversCountAsUsed map[str
 	assigned = make(map[*build.Ident]bool)
 	used = make(map[*build.Ident]bool)
 
-	// Local scopes for comprehensions
-	scopes := make(map[build.Expr]map[string]bool)
+	// Active comprehension/lambda scopes by variable name. Keeping the outermost
+	// live binding suffices because any nested binding of the same name exits
+	// before the outer one does.
+	type localScope struct {
+		node  build.Expr
+		depth int
+	}
+	scopes := make(map[string]localScope)
+	inScope := func(name string, stack []build.Expr) bool {
+		s, ok := scopes[name]
+		return ok && s.depth < len(stack) && stack[s.depth] == s.node
+	}
+	define := func(name string, node build.Expr, stack []build.Expr) {
+		if !inScope(name, stack) {
+			scopes[name] = localScope{node: node, depth: len(stack)}
+		}
+	}
 
 	// Nodes that are excluded from traversal
 	blockedNodes := make(map[build.Expr]bool)
@@ -396,7 +411,6 @@ func extractIdentsFromStmt(stmt build.Expr, mutatingReceiversCountAsUsed map[str
 			// outer scope. Iterators that are defined and used there don't affect
 			// the usage of variables with the same name outside the comprehension
 			// scope.
-			scope := make(map[string]bool)
 			for _, clause := range expr.Clauses {
 				forClause, ok := clause.(*build.ForClause)
 				if !ok {
@@ -404,29 +418,22 @@ func extractIdentsFromStmt(stmt build.Expr, mutatingReceiversCountAsUsed map[str
 					continue
 				}
 				for _, lValue := range bzlenv.CollectLValues(forClause.Vars) {
-					scope[lValue.Name] = true
+					define(lValue.Name, expr, stack)
 				}
 			}
-			scopes[expr] = scope
 
 		case *build.LambdaExpr:
 			// Similar to Comprehension nodes
-			scope := make(map[string]bool)
 			for _, param := range expr.Params {
 				for _, lValue := range bzlenv.CollectLValues(param) {
-					scope[lValue.Name] = true
+					define(lValue.Name, expr, stack)
 				}
 			}
-			scopes[expr] = scope
 
 		case *build.Ident:
 			// If the identifier is defined in an intermediate scope, ignore it.
-			for _, node := range stack {
-				if scope, ok := scopes[node]; ok {
-					if _, ok := scope[expr.Name]; ok {
-						return
-					}
-				}
+			if inScope(expr.Name, stack) {
+				return
 			}
 			used[expr] = true
 
