@@ -1795,6 +1795,7 @@ func TestParseCommandsValidation(t *testing.T) {
 		{name: "set_if_absent_raw_expr_without_value", args: []string{"set_if_absent srcs:expr", "//:a"}},
 		{name: "use_repo_add_without_name", args: []string{"use_repo_add dev @repo//ext.bzl", "//MODULE.bazel:all"}},
 		{name: "use_repo_remove_without_name", args: []string{"use_repo_remove dev @repo//ext.bzl", "//MODULE.bazel:all"}},
+		{name: "use_repo_add_main_repo_without_name", args: []string{"use_repo_add dev //:ext.bzl", "//MODULE.bazel:all"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var ue usageError
@@ -1862,6 +1863,51 @@ func TestParseCommandsValidation(t *testing.T) {
 			}
 			if !strings.Contains(errOut.String(), tc.wantErr) {
 				t.Errorf("stderr = %q, want substring %q", errOut.String(), tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestUseRepoMainRepoExtension(t *testing.T) {
+	const module = `ext = use_extension("//:extensions.bzl", "ext")
+use_repo(ext, "foo")
+
+dev_ext = use_extension("//:extensions.bzl", "ext", dev_dependency = True)
+use_repo(dev_ext, "dev_foo")
+`
+
+	for _, tc := range []struct {
+		name string
+		cmd  string
+		old  string
+		new  string
+	}{
+		{name: "add", cmd: "use_repo_add //:extensions.bzl ext bar", old: `use_repo(ext, "foo")`, new: `use_repo(ext, "bar", "foo")`},
+		{name: "add_dev", cmd: "use_repo_add dev //:extensions.bzl ext bar", old: `use_repo(dev_ext, "dev_foo")`, new: `use_repo(dev_ext, "bar", "dev_foo")`},
+		{name: "remove", cmd: "use_repo_remove //:extensions.bzl ext foo", old: "use_repo(ext, \"foo\")\n", new: ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			wsDir := t.TempDir()
+			modulePath := filepath.Join(wsDir, "MODULE.bazel")
+			if err := os.WriteFile(modulePath, []byte(module), 0644); err != nil {
+				t.Fatal(err)
+			}
+
+			var out, errOut strings.Builder
+			opts := NewOpts()
+			opts.RootDir = wsDir
+			opts.OutWriter = &out
+			opts.ErrWriter = &errOut
+			if got := Buildozer(opts, []string{tc.cmd, "//MODULE.bazel:all"}); got != 0 {
+				t.Fatalf("Buildozer(%q) = %d, want 0; stderr: %s", tc.cmd, got, errOut.String())
+			}
+
+			got, err := os.ReadFile(modulePath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := strings.Replace(module, tc.old, tc.new, 1); string(got) != want {
+				t.Errorf("Buildozer(%q) wrote:\n%s\nwant:\n%s", tc.cmd, got, want)
 			}
 		})
 	}
