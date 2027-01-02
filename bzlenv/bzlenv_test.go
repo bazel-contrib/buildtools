@@ -97,3 +97,18 @@ def baz5[U12](x13: T4) -> U12:
 		t.Errorf("\nexpected:\n%s\ngot:\n%s", expected, output)
 	}
 }
+
+func TestGetUndefinedNameDoesNotAllocate(t *testing.T) {
+	env := NewEnvironment()
+	env.enterBlock()
+	env.declare("defined", Local, nil)
+
+	allocs := testing.AllocsPerRun(100, func() {
+		if env.Get("undefined") != nil {
+			t.Error("Get returned a binding for an undefined name")
+		}
+	})
+	if allocs != 0 {
+		t.Errorf("Get of an undefined name allocated %v times, want 0", allocs)
+	}
+}
