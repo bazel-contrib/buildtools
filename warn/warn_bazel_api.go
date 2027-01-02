@@ -34,7 +34,7 @@ import (
 // Bazel API-specific warnings
 
 // negateExpression returns an expression which is a negation of the input.
-// If it's a boolean literal (true or false), just return the opposite literal.
+// If it's a boolean literal (True or False), just return the opposite literal.
 // If it's a unary expression with a unary `not` operator, just remove it.
 // Otherwise, insert a `not` operator.
 // It's assumed that input is no longer needed as it may be mutated or reused by the function.
@@ -51,8 +51,7 @@ func negateExpression(expr build.Expr) build.Expr {
 		return unary.X
 	}
 
-	boolean, ok := expr.(*build.Ident)
-	if ok {
+	if boolean, ok := expr.(*build.Ident); ok && (boolean.Name == "True" || boolean.Name == "False") {
 		newBoolean := *boolean
 		if boolean.Name == "True" {
 			newBoolean.Name = "False"
@@ -60,6 +59,11 @@ func negateExpression(expr build.Expr) build.Expr {
 			newBoolean.Name = "True"
 		}
 		return &newBoolean
+	}
+
+	if _, ok := expr.(*build.ConditionalExpr); ok {
+		// `not` binds tighter than `if`
+		expr = &build.ParenExpr{X: expr}
 	}
 
 	return &build.UnaryExpr{
