@@ -1,0 +1,52 @@
+def outer(kind):
+  if kind == "a":
+    def inner():
+      """First.
+
+      Details.
+      """
+      return 1
+  elif kind == "b":
+    def inner():
+      """Second.
+
+      Details.
+      """
+      return 2
+  elif kind == "c":
+    if kind:
+      pass
+    elif inner:
+      def inner():
+        """Third.
+
+        Details.
+        """
+        return 3
+  else:
+    def inner():
+      """Fourth.
+
+      Details.
+      """
+      return 4
+  return inner
+
+def comments(kind):
+  if kind == "a":
+    pass
+  else:  # this comment keeps the nested statement
+    if kind == "b":
+      def inner():
+        """First.
+
+        Details.
+        """
+        return 1
+    else:
+      def inner():
+        """Second.
+
+        Details.
+        """
+        return 2

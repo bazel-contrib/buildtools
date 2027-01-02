@@ -1287,6 +1287,12 @@ func formatDocstrings(f *File, _ *Rewriter) {
 
 		oldIndentation := docstring.Start.LineRune - 1 // LineRune starts with 1
 		newIndentation := nestedIndentation * len(stk)
+		for i := 1; i < len(stk); i++ {
+			// An elif branch is nested in the syntax tree but printed on the same level.
+			if parent, ok := stk[i-1].(*IfStmt); ok && stk[i] == elifBranch(parent) {
+				newIndentation -= nestedIndentation
+			}
+		}
 
 		// Operate on Token, not Value, because their line breaks can be different if a line ends with
 		// a backslash.

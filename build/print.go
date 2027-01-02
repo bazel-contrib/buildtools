@@ -580,6 +580,26 @@ var opPrec = map[string]int{
 	">>":     precBitwiseShift,
 }
 
+// elifBranch returns the if-statement that should be printed as an `elif` branch of `block`,
+// or nil if there's no such branch.
+func elifBranch(block *IfStmt) *IfStmt {
+	// If the else-block contains just one statement which is an IfStmt, flatten it as a part
+	// of if-elif chain.
+	if len(block.False) != 1 {
+		return nil
+	}
+	next, ok := block.False[0].(*IfStmt)
+	if !ok {
+		return nil
+	}
+	// Don't do it if the "else" statement has a suffix comment or if the next "if" statement
+	// has a before-comment.
+	if len(block.ElsePos.Comment().Suffix) > 0 || len(next.Comment().Before) > 0 {
+		return nil
+	}
+	return next
+}
+
 // expr prints the expression v to the print buffer.
 // The value outerPrec gives the precedence of the operator
 // outside expr. If that operator binds tighter than v's operator,
@@ -926,22 +946,11 @@ func (p *printer) expr(v Expr, outerPrec int) {
 			_, end := block.True[len(block.True)-1].Span()
 			needsEmptyLine = block.ElsePos.Pos.Line-end.Line > 1
 
-			// If the else-block contains just one statement which is an IfStmt, flatten it as a part
-			// of if-elif chain.
-			// Don't do it if the "else" statement has a suffix comment or if the next "if" statement
-			// has a before-comment.
-			if len(block.False) != 1 {
+			next := elifBranch(block)
+			if next == nil {
 				break
 			}
-			next, ok := block.False[0].(*IfStmt)
-			if !ok {
-				break
-			}
-			if len(block.ElsePos.Comment().Suffix) == 0 && len(next.Comment().Before) == 0 {
-				block = next
-				continue
-			}
-			break
+			block = next
 		}
 
 		if len(block.False) > 0 {
